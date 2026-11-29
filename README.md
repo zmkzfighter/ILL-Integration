@@ -14,9 +14,9 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
 - **Écran complet** avec :
   - Onglets **Tous / Nouveautés / Favoris / Ma progression**.
   - **Recherche** par nom, créateur, ID, `#rang` ou `@créateur`.
-  - **Filtres** : rang, jamais battu / déjà battu, FPS, durée, avec / sans
-    record, tags, jouables seulement, masquer mes réussites — avec le nombre
-    de niveaux en direct.
+  - **Filtres** : rang, monde (jamais battu / déjà battu par quelqu'un),
+    jouables, FPS, durée, avec / sans record, tags, ta progression (pas joués /
+    en cours / réussis, cumulables) — avec le nombre de niveaux en direct.
   - **Paliers** de la liste : en-têtes colorés, avancement personnel par
     palier, accès direct.
   - **Communauté** : classement des joueurs (avec ta place), derniers records,

@@ -385,7 +385,7 @@ namespace ill {
              + (clearState != ClearState::Any ? 1 : 0)
              + (length != LengthRange::Any ? 1 : 0)
              + (playableOnly ? 1 : 0)
-             + (hideCompleted ? 1 : 0)
+             + (progress != 0 ? 1 : 0)
              + (records != RecordState::Any ? 1 : 0)
              + (tags.empty() ? 0 : 1);
     }
@@ -751,7 +751,12 @@ namespace ill {
                 if (!kept) continue;
             }
             if (category == ListCategory::Progress && !user->progress(lvl.levelID).started()) continue;
-            if (filters.hideCompleted && user->progress(lvl.levelID).completed) continue;
+            if (filters.progress != 0) {
+                auto mine = user->progress(lvl.levelID);
+                int bit = mine.completed ? kProgressCompleted
+                    : mine.started() ? kProgressStarted : kProgressNotPlayed;
+                if ((filters.progress & bit) == 0) continue;
+            }
 
             out.push_back(ptr);
         }

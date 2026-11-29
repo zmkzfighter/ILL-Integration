@@ -128,7 +128,11 @@ void ImpossibleLevelsLayer::loadState() {
     s_state.filters.records = static_cast<ill::RecordState>(read("filter-records", static_cast<int>(ill::RecordState::COUNT)));
     s_state.filters.tags = mod->getSavedValue<std::vector<int>>("filter-tags");
     s_state.filters.playableOnly = mod->getSavedValue<bool>("filter-playable", false);
-    s_state.filters.hideCompleted = mod->getSavedValue<bool>("filter-hide-completed", false);
+    // Avant 1.2 : simple case "Masquer mes reussites".
+    s_state.filters.progress = mod->hasSavedValue("filter-progress")
+        ? std::clamp(mod->getSavedValue<int>("filter-progress", 0), 0, ill::kProgressAll) % ill::kProgressAll
+        : mod->getSavedValue<bool>("filter-hide-completed", false)
+            ? ill::kProgressNotPlayed | ill::kProgressStarted : 0;
 }
 
 void ImpossibleLevelsLayer::saveState() {
@@ -143,7 +147,7 @@ void ImpossibleLevelsLayer::saveState() {
     mod->setSavedValue<int>("filter-records", static_cast<int>(s_state.filters.records));
     mod->setSavedValue("filter-tags", s_state.filters.tags);
     mod->setSavedValue<bool>("filter-playable", s_state.filters.playableOnly);
-    mod->setSavedValue<bool>("filter-hide-completed", s_state.filters.hideCompleted);
+    mod->setSavedValue<int>("filter-progress", s_state.filters.progress);
 }
 
 bool ImpossibleLevelsLayer::init() {

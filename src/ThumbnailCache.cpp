@@ -2,6 +2,7 @@
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/web.hpp>
 #include <arc/future/Future.hpp>
+#include <asp/fs/fs.hpp>
 
 using namespace geode::prelude;
 

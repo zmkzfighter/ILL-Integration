@@ -29,6 +29,12 @@ namespace ill {
     enum class RecordState { Any, With, Without, COUNT };
     enum class LengthRange { Any, Under30s, Under1m, Under2m, Over2m, COUNT };
 
+    // Progression du joueur (sauvegarde du jeu), cumulable ; 0 = tous.
+    inline constexpr int kProgressNotPlayed = 1;
+    inline constexpr int kProgressStarted = 2;
+    inline constexpr int kProgressCompleted = 4;
+    inline constexpr int kProgressAll = 7;
+
     char const* sortModeName(SortMode mode);
     char const* clearStateName(ClearState state);
     char const* lengthRangeName(LengthRange range);
@@ -141,7 +147,7 @@ namespace ill {
         ClearState clearState = ClearState::Any;
         LengthRange length = LengthRange::Any;
         bool playableOnly = false;
-        bool hideCompleted = false;
+        int progress = 0;              // masque kProgress*
         RecordState records = RecordState::Any;
         std::vector<int> tags;         // tous exiges
 

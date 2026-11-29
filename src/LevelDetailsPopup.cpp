@@ -305,7 +305,7 @@ void LevelDetailsPopup::buildInfo() {
     }
     auto added = lvl.addedString();
     std::pair<char const*, std::string> rows[] = {
-        { ill::T("Statut", "Status"), lvl.cleared ? ill::T("Deja battu", "Beaten") : ill::T("Jamais battu", "Never beaten") },
+        { ill::T("Monde", "World"), lvl.cleared ? ill::T("Deja battu", "Beaten") : ill::T("Jamais battu", "Never beaten") },
         { "Record",        record },
         { ill::T("Points / note", "Points / rating"), fmt::format("{:.0f} / {:.1f}", lvl.points, lvl.rating) },
         { ill::T("Duree", "Length"), lvl.lengthString().empty() ? ill::T("inconnue", "unknown") : lvl.lengthString() },

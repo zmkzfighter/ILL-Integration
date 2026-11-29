@@ -66,7 +66,8 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
             });
     }
 
-    addTitle(ill::T("Statut", "Status"), 212.f);
+    // Battu par n'importe quel joueur ; ta propre progression est sur la ligne "Toi".
+    addTitle(ill::T("Monde", "World"), 212.f);
     x = 80.f;
     for (int i = 0; i < static_cast<int>(ill::ClearState::COUNT); i++) {
         auto state = static_cast<ill::ClearState>(i);
@@ -74,6 +75,9 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
             [this, state] { return m_filters.clearState == state; },
             [this, state] { m_filters.clearState = state; });
     }
+    addChip(ill::T("Jouables", "Playable"), x, 212.f,
+        [this] { return m_filters.playableOnly; },
+        [this] { m_filters.playableOnly = !m_filters.playableOnly; });
 
     addTitle("FPS", 180.f);
     x = 80.f;
@@ -92,13 +96,22 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
             [this, range] { m_filters.length = range; });
     }
 
-    addTitle("Options", 116.f);
-    x = addChip(ill::T("Jouables seulement", "Playable only"), 80.f, 116.f,
-        [this] { return m_filters.playableOnly; },
-        [this] { m_filters.playableOnly = !m_filters.playableOnly; });
-    addChip(ill::T("Masquer mes reussites", "Hide completed"), x, 116.f,
-        [this] { return m_filters.hideCompleted; },
-        [this] { m_filters.hideCompleted = !m_filters.hideCompleted; });
+    addTitle(ill::T("Toi", "You"), 116.f);
+    x = addChip(ill::T("Tous", "All"), 80.f, 116.f,
+        [this] { return m_filters.progress == 0; },
+        [this] { m_filters.progress = 0; });
+    auto mine = [&](char const* text, int bit) {
+        x = addChip(text, x, 116.f,
+            [this, bit] { return (m_filters.progress & bit) != 0; },
+            [this, bit] {
+                m_filters.progress ^= bit;
+                // Les trois cochees reviennent a "Tous".
+                if (m_filters.progress == ill::kProgressAll) m_filters.progress = 0;
+            });
+    };
+    mine(ill::T("Pas joues", "Not played"), ill::kProgressNotPlayed);
+    mine(ill::T("En cours", "In progress"), ill::kProgressStarted);
+    mine(ill::T("Reussis", "Completed"), ill::kProgressCompleted);
 
     addTitle("Records", 84.f);
     x = 80.f;
