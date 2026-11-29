@@ -474,8 +474,15 @@ namespace ill {
     void ImpossibleLevelsAPI::download() {
         async::spawn(downloadTask(apiUrl(""), cachePath()), [this](ListData list) {
             m_isFetching = false;
+            // Attentes posees pendant le telechargement (pas de cache disque).
+            auto flushCacheWaiters = [this] {
+                auto cacheWaiters = std::move(m_cacheWaiters);
+                m_cacheWaiters.clear();
+                for (auto& cb : cacheWaiters) cb();
+            };
             if (!list.error.empty()) {
                 log::warn("[ImpossibleLevels] echec du chargement : {}", list.error);
+                flushCacheWaiters();
                 notify({ false, false, list.error });
                 return;
             }
@@ -483,6 +490,7 @@ namespace ill {
             adopt(std::move(list));
             Mod::get()->setSavedValue<int64_t>("cache-time", timestamp);
             log::info("[ImpossibleLevels] {} niveaux charges", m_levels.size());
+            flushCacheWaiters();
             notify({ true, false, "" });
         });
     }

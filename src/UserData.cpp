@@ -30,6 +30,7 @@ namespace ill {
         m_daily.day      = mod->getSavedValue<int>("daily-day", 0);
         m_daily.listId   = mod->getSavedValue<int>("daily-level", 0);
         m_daily.goal     = mod->getSavedValue<int>("daily-goal", 0);
+        m_daily.startBest = mod->getSavedValue<int>("daily-start-best", 0);
         m_daily.done     = mod->getSavedValue<bool>("daily-done", false);
         m_daily.streak   = mod->getSavedValue<int>("daily-streak", 0);
         m_daily.lastDone = mod->getSavedValue<int>("daily-last", 0);
@@ -175,6 +176,7 @@ namespace ill {
         mod->setSavedValue("daily-day", m_daily.day);
         mod->setSavedValue("daily-level", m_daily.listId);
         mod->setSavedValue("daily-goal", m_daily.goal);
+        mod->setSavedValue("daily-start-best", m_daily.startBest);
         mod->setSavedValue("daily-done", m_daily.done);
         mod->setSavedValue("daily-streak", m_daily.streak);
         mod->setSavedValue("daily-last", m_daily.lastDone);

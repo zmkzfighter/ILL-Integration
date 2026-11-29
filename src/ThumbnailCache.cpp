@@ -74,6 +74,10 @@ namespace ill {
             auto res = co_await req.get(url);
             if (!res.ok()) co_return false;
             auto data = std::move(res).data();
+            // Une page d'erreur servie en 200 resterait en cache pour de bon.
+            auto* image = decode(data);
+            if (!image) co_return false;
+            delete image;
             (void)file::createDirectoryAll(diskDir());
             co_return file::writeBinarySafe(path, data).isOk();
         }

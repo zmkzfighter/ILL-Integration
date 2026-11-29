@@ -15,6 +15,8 @@ namespace ill::explore {
         // Appele a la fermeture du hub et des listes : listes, defi ou suivi
         // ont pu changer.
         std::function<void()> changed;
+        // Une liste perso a ete supprimee : les index suivants reculent.
+        std::function<void(size_t)> listRemoved;
     };
 
     void openHub(Context const& ctx);

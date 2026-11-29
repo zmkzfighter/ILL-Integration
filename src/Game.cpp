@@ -78,7 +78,11 @@ class $modify(ILLPlayLayer, PlayLayer) {
         // apres le chargement du niveau.
         WeakRef<ILLPlayLayer> weak = this;
         ill::ImpossibleLevelsAPI::get()->ensureCached([weak, id = level->m_levelID.value()] {
-            if (auto self = weak.lock(); self && self->getParent()) self->setupILL(id);
+            // Cache pret : rappel immediat, avant que la scene ait ajoute le
+            // PlayLayer. On attend donc la frame suivante.
+            queueInMainThread([weak, id] {
+                if (auto self = weak.lock(); self && self->getParent()) self->setupILL(id);
+            });
         });
         return true;
     }
@@ -142,6 +146,10 @@ class $modify(ILLPlayLayer, PlayLayer) {
         m_fields->tickerValue = -1;
         m_fields->passedBest = m_fields->passedRecord = m_fields->passedRoulette = m_fields->passedDaily = false;
         m_fields->deathShown = false;
+        if (m_fields->banner) {
+            m_fields->banner->removeFromParent();
+            m_fields->banner = nullptr;
+        }
 
         if (m_fields->fillTinted && m_progressFill) {
             m_progressFill->stopAllActions();
@@ -403,7 +411,9 @@ class $modify(ILLEndLevelLayer, EndLevelLayer) {
         auto banner = CCNode::create();
         banner->setPosition({ win.width / 2.f, win.height - 20.f });
 
-        auto title = label(fmt::format(fmt::runtime(T("#{} de l'Impossible Levels List battu !", "Impossible Levels List #{} beaten!")), level->rank),
+        auto title = label(level->rank > 0
+                ? fmt::format(fmt::runtime(T("#{} de l'Impossible Levels List battu !", "Impossible Levels List #{} beaten!")), level->rank)
+                : std::string(T("Niveau de l'Impossible Levels List battu !", "Impossible Levels List level beaten!")),
             "goldFont.fnt", 0.6f, 330.f);
         title->setPositionY(4.f);
         banner->addChild(title);

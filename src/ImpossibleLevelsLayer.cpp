@@ -823,6 +823,11 @@ ill::explore::Context ImpossibleLevelsLayer::exploreContext() {
                 layer->updateChrome();
             }
         },
+        [](size_t index) {
+            int removed = static_cast<int>(index);
+            if (s_state.personalList == removed) s_state.personalList = -1;
+            else if (s_state.personalList > removed) s_state.personalList--;
+        },
     };
 }
 

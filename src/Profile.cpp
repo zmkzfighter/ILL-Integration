@@ -145,7 +145,7 @@ namespace ill::explore {
                         size_t index = levels->size();
                         levels->push_back(level);
                         RowSpec spec;
-                        spec.lead = fmt::format("#{}", level->rank);
+                        spec.lead = level->rank > 0 ? fmt::format("#{}", level->rank) : std::string("#?");
                         spec.leadColor = rankColor(level->rank);
                         spec.title = level->name;
                         spec.subtitle = fmt::format(fmt::runtime(T("Ton meilleur : {}%", "Your best: {}%")),
@@ -280,7 +280,7 @@ namespace ill::explore {
                     size_t index = shared->size();
                     shared->push_back(level);
                     RowSpec spec;
-                    spec.lead = fmt::format("#{}", level->rank);
+                    spec.lead = level->rank > 0 ? fmt::format("#{}", level->rank) : std::string("#?");
                     spec.leadColor = rankColor(level->rank);
                     spec.title = level->name;
                     spec.subtitle = fmt::format("{} : {}   -   {} : {}", aName, sa.text.empty() ? "-" : sa.text,

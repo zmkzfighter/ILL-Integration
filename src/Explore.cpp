@@ -178,7 +178,8 @@ namespace ill::explore {
                     { "GJ_trophyIcon_001.png", T("Objectifs", "Goals"), T("Pour toi", "For you"),
                         kYellow, [ctx] { openGoals(ctx); } },
                     { "GJ_demonIcon_001.png", "Roulette",
-                        roulette.active() ? fmt::format(fmt::runtime(T("Manche {}", "Round {}")), roulette.round + 1)
+                        roulette.active() && roulette.listId <= 0 ? std::string(T("Palier termine", "Tier finished"))
+                        : roulette.active() ? fmt::format(fmt::runtime(T("Manche {}", "Round {}")), roulette.round + 1)
                                           : fmt::format(fmt::runtime(T("Record : {}", "Best: {}")), roulette.best),
                         kPurple, [ctx] { openRoulette(ctx); } },
                     { "GJ_profileButton_001.png", T("Profil", "Profile"), fmt::format("~{:.0f} pts", profile.points),
@@ -305,7 +306,7 @@ namespace ill::explore {
                 for (size_t i = 0; i < goals.size(); i++) {
                     auto const& goal = goals[i];
                     RowSpec spec;
-                    spec.lead = fmt::format("#{}", goal.level->rank);
+                    spec.lead = goal.level->rank > 0 ? fmt::format("#{}", goal.level->rank) : std::string("#?");
                     spec.leadColor = rankColor(goal.level->rank);
                     spec.title = goal.level->name;
                     spec.subtitle = goal.reason;
@@ -365,7 +366,7 @@ namespace ill::explore {
 
                     auto list = addScrollList(m_content, w / 2.f, w - 40.f, 18.f, h - 94.f);
                     std::vector<CCNode*> nodes;
-                    Ref<RoulettePopup> self = this;
+                    WeakRef<RoulettePopup> weak = this;
                     auto addRow = [&](std::string const& name, std::string const& range, ccColor3B color, int first, int last) {
                         RowSpec spec;
                         spec.lead = "?";
@@ -374,14 +375,14 @@ namespace ill::explore {
                         spec.subtitle = range;
                         spec.value = T("Jouer", "Play");
                         spec.valueColor = kPurple;
-                        nodes.push_back(listRow({ w - 40.f, 32.f }, spec, [self, first, last] {
+                        nodes.push_back(listRow({ w - 40.f, 32.f }, spec, [weak, first, last] {
                             if (!rouletteStart(first, last)) {
                                 Notification::create(T("Aucun niveau jouable dans ce palier", "No playable level in this tier"),
                                     NotificationIcon::Warning)->show();
                                 return;
                             }
                             playSound("unlockPath.ogg");
-                            self->rebuild();
+                            if (auto self = weak.lock()) self->rebuild();
                         }));
                     };
                     addRow(T("Toute la liste", "Whole list"), T("Tous les niveaux jouables", "Every playable level"), kPurple, 1, 1000000);
@@ -402,10 +403,10 @@ namespace ill::explore {
                     auto score = label(fmt::format(fmt::runtime(T("Score : {}", "Score: {}")), state.round), "bigFont.fnt", 0.5f);
                     score->setPosition({ w / 2.f, h / 2.f });
                     m_content->addChild(score);
-                    Ref<RoulettePopup> self = this;
-                    auto again = textButton(T("Nouvelle partie", "New run"), { 130.f, 26.f }, kPurple, [self] {
+                    WeakRef<RoulettePopup> weak = this;
+                    auto again = textButton(T("Nouvelle partie", "New run"), { 130.f, 26.f }, kPurple, [weak] {
                         rouletteStop();
-                        self->rebuild();
+                        if (auto self = weak.lock()) self->rebuild();
                     });
                     again->setPosition({ w / 2.f, 40.f });
                     menu->addChild(again);
@@ -414,10 +415,24 @@ namespace ill::explore {
 
                 auto level = rouletteLevel();
                 if (!level) {
-                    auto msg = label(T("La liste n'est pas encore chargee.", "The list is not loaded yet."), "bigFont.fnt", 0.36f, w - 30.f);
+                    // Niveau retire de la liste depuis le tirage : sans bouton,
+                    // la partie resterait bloquee.
+                    bool loaded = !ImpossibleLevelsAPI::get()->cached().empty();
+                    auto msg = label(loaded ? T("Ce niveau n'est plus dans la liste.", "This level is no longer on the list.")
+                                            : T("La liste n'est pas encore chargee.", "The list is not loaded yet."),
+                        "bigFont.fnt", 0.36f, w - 30.f);
                     msg->setColor(kMuted);
                     msg->setPosition({ w / 2.f, h / 2.f });
                     m_content->addChild(msg);
+                    if (loaded) {
+                        WeakRef<RoulettePopup> weak = this;
+                        auto again = textButton(T("Nouvelle partie", "New run"), { 130.f, 26.f }, kPurple, [weak] {
+                            rouletteStop();
+                            if (auto self = weak.lock()) self->rebuild();
+                        });
+                        again->setPosition({ w / 2.f, 40.f });
+                        menu->addChild(again);
+                    }
                     return;
                 }
 
@@ -460,15 +475,15 @@ namespace ill::explore {
                 details->setPosition({ w / 2.f, 34.f });
                 menu->addChild(details);
 
-                Ref<RoulettePopup> self = this;
-                auto quit = textButton(T("Abandonner", "Give up"), { 90.f, 24.f }, kRed, [self] {
+                WeakRef<RoulettePopup> weak = this;
+                auto quit = textButton(T("Abandonner", "Give up"), { 90.f, 24.f }, kRed, [weak] {
                     createQuickPopup(T("Abandonner ?", "Give up?"),
                         T("La partie en cours sera perdue. Ton record reste.", "The current run will be lost. Your best stays."),
                         T("Annuler", "Cancel"), T("Abandonner", "Give up"),
-                        [self](FLAlertLayer*, bool confirm) {
+                        [self = weak.lock()](FLAlertLayer*, bool confirm) {
                             if (!confirm) return;
                             rouletteStop();
-                            self->rebuild();
+                            if (self) self->rebuild();
                         });
                 });
                 quit->setPosition({ w / 2.f + 100.f, 34.f });
@@ -504,7 +519,7 @@ namespace ill::explore {
                     size_t index = levels->size();
                     levels->push_back(change.level);
                     RowSpec spec;
-                    spec.lead = fmt::format("#{}", change.level->rank);
+                    spec.lead = change.level->rank > 0 ? fmt::format("#{}", change.level->rank) : std::string("#?");
                     spec.leadColor = change.color;
                     spec.title = change.level->name;
                     spec.subtitle = change.text;
@@ -568,7 +583,7 @@ namespace ill::explore {
             void rebuild(bool animate) {
                 auto* user = UserData::get();
                 std::vector<CCNode*> nodes;
-                Ref<ListsPopup> self = this;
+                WeakRef<ListsPopup> weak = this;
 
                 if (!m_deleting) {
                     RowSpec fav;
@@ -576,7 +591,9 @@ namespace ill::explore {
                     fav.leadColor = kYellow;
                     fav.title = T("Favoris", "Favorites");
                     fav.subtitle = T("Les etoiles de la liste", "Starred levels");
-                    nodes.push_back(listRow({ 300.f, 32.f }, fav, [self] { self->openList(-1); }));
+                    nodes.push_back(listRow({ 300.f, 32.f }, fav, [weak] {
+                        if (auto self = weak.lock()) self->openList(-1);
+                    }));
                 }
                 auto const& lists = user->lists();
                 for (size_t i = 0; i < lists.size(); i++) {
@@ -589,7 +606,9 @@ namespace ill::explore {
                         spec.valueColor = kRed;
                         spec.background = { 86, 34, 46 };
                     }
-                    nodes.push_back(listRow({ 300.f, 32.f }, spec, [self, i] {
+                    nodes.push_back(listRow({ 300.f, 32.f }, spec, [weak, i] {
+                        auto self = weak.lock();
+                        if (!self) return;
                         if (self->m_deleting) self->confirmDelete(i);
                         else self->openList(static_cast<int>(i));
                     }));
@@ -613,6 +632,7 @@ namespace ill::explore {
                     [self, index](FLAlertLayer*, bool confirm) {
                         if (!confirm) return;
                         UserData::get()->removeList(index);
+                        if (self->m_ctx.listRemoved) self->m_ctx.listRemoved(index);
                         self->rebuild(false);
                     });
             }
@@ -685,7 +705,7 @@ namespace ill::explore {
                 auto* user = UserData::get();
                 auto const& lists = user->lists();
                 std::vector<CCNode*> nodes;
-                Ref<LevelListsPopup> self = this;
+                WeakRef<LevelListsPopup> weak = this;
                 for (size_t i = 0; i < lists.size(); i++) {
                     bool inside = user->inList(i, m_level->listId);
                     RowSpec spec;
@@ -693,7 +713,9 @@ namespace ill::explore {
                     spec.value = inside ? T("Dedans", "Added") : T("Ajouter", "Add");
                     spec.valueColor = inside ? kGreen : kMuted;
                     spec.background = inside ? kRowDone : kRow;
-                    nodes.push_back(listRow({ 260.f, 30.f }, spec, [self, i] {
+                    nodes.push_back(listRow({ 260.f, 30.f }, spec, [weak, i] {
+                        auto self = weak.lock();
+                        if (!self) return;
                         bool added = UserData::get()->toggleInList(i, self->m_level->listId);
                         if (added) playSound("gold02.ogg");
                         self->rebuild(false);

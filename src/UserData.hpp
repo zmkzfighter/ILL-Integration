@@ -42,13 +42,14 @@ namespace ill {
         std::vector<int> played;
 
         bool active() const { return lastRank > 0; }
-        int target() const { return round + 1; }
+        int target() const { return round < 100 ? round + 1 : 100; }
     };
 
     struct DailyState {
         int day = 0;           // jours depuis 1970 (UTC)
         int listId = 0;
         int goal = 0;          // pourcentage a atteindre depuis 0
+        int startBest = 0;     // record perso au tirage
         bool done = false;
         int streak = 0;
         int lastDone = 0;      // dernier jour reussi

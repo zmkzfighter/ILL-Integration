@@ -78,6 +78,7 @@ namespace ill {
                 state.day = day;
                 state.listId = level->listId;
                 state.goal = std::clamp(best + std::max(2, best / 10), 2, 100);
+                state.startBest = best;
                 state.done = false;
                 user->saveDaily();
             }
@@ -86,9 +87,13 @@ namespace ill {
             state.streak = 0;
             user->saveDaily();
         }
-        // Defi reussi pendant que le HUD etait coupe.
+        // Defi reussi pendant que le HUD etait coupe. Un niveau deja fini au
+        // tirage (objectif 100 %) ne compte pas d'office.
         if (state.day == day && !state.done) {
-            if (auto level = dailyLevel(); level && bestPercent(*level) >= state.goal) reportDaily(level->listId, state.goal);
+            if (auto level = dailyLevel()) {
+                int best = bestPercent(*level);
+                if (best >= state.goal && best > state.startBest) reportDaily(level->listId, state.goal);
+            }
         }
         return state;
     }
@@ -275,11 +280,19 @@ namespace ill {
         return place;
     }
 
+    // La route de repli (/levels) n'a aucun record : comparer avec elle
+    // inventerait de faux records mondiaux.
+    static bool hasRecordData() {
+        auto const& levels = ImpossibleLevelsAPI::get()->cached();
+        return std::any_of(levels.begin(), levels.end(), [](auto const& level) { return !level->records.empty(); });
+    }
+
     std::vector<Change> trackedChanges() {
         auto* api = ImpossibleLevelsAPI::get();
         auto* user = UserData::get();
         std::vector<Change> out;
         bool added = false;
+        if (!hasRecordData()) return out;
 
         std::vector<int> tracked(user->favorites().begin(), user->favorites().end());
         for (auto const& list : user->lists()) tracked.insert(tracked.end(), list.levels.begin(), list.levels.end());
@@ -317,6 +330,7 @@ namespace ill {
     }
 
     void acknowledgeChanges() {
+        if (!hasRecordData()) return;
         auto* api = ImpossibleLevelsAPI::get();
         auto* user = UserData::get();
         std::vector<int> tracked(user->favorites().begin(), user->favorites().end());
@@ -330,7 +344,7 @@ namespace ill {
     }
 
     std::string shareText(ImpossibleLevel const& level) {
-        std::string out = fmt::format("**#{} {}** - {} ({})", level.rank, level.name,
+        std::string out = fmt::format("**{}{}** - {} ({})", level.rank > 0 ? fmt::format("#{} ", level.rank) : std::string(), level.name,
             fmt::format(fmt::runtime(T("par {}", "by {}")), level.creator), "Impossible Levels List");
         if (level.levelID > 0) out += fmt::format(fmt::runtime(T("\nID : {}", "\nID: {}")), level.levelID);
         if (!level.records.empty()) {
