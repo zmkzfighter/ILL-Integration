@@ -14,20 +14,48 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
 - **Écran complet** avec :
   - Onglets **Tous / Nouveautés / Favoris / Ma progression**.
   - **Recherche** par nom, créateur, ID, `#rang` ou `@créateur`.
-  - **Filtres** : rang, jamais battu / déjà battu, FPS, durée, jouables
-    seulement, masquer mes réussites — avec le nombre de niveaux en direct.
+  - **Filtres** : rang, jamais battu / déjà battu, FPS, durée, avec / sans
+    record, tags, jouables seulement, masquer mes réussites — avec le nombre
+    de niveaux en direct.
+  - **Paliers** de la liste : en-têtes colorés, avancement personnel par
+    palier, accès direct.
+  - **Communauté** : classement des joueurs (avec ta place), derniers records,
+    anciens numéros 1, page de chaque joueur.
   - **Tri** en un clic, **aller à une page**, **niveau au hasard**.
   - Bandeau des trois **derniers ajouts** en haut de l'onglet "Tous".
   - Sur chaque ligne : vignette, pourcentage personnel, étiquettes, **favori**
     et **Jouer**. Toucher la ligne ouvre la **fiche du niveau** (infos
-    complètes, vidéo, copie de l'ID, autres niveaux du créateur, flèches pour
-    passer au niveau suivant).
+    complètes, records et leurs vidéos, historique du rang, tags, musique,
+    copie de l'ID, autres niveaux du créateur, flèches pour passer au suivant).
+  - Annonce des nouveaux niveaux depuis ta dernière visite.
   - Onglet, tri et filtres mémorisés ; position conservée au retour d'un niveau.
   - Clavier : flèches pour changer de page ou de fiche, F5 pour actualiser.
 
+## Intégration aux autres mods
+
+- **Page des niveaux** : un bouton avec le rang s'ajoute au menu
+  `left-side-menu` de node-ids, après les autres mods. Réglable.
+- **Raccourci clavier** natif de Geode (Ctrl+I, modifiable) pour ouvrir la
+  liste depuis n'importe quel menu.
+- Tous les boutons, menus et fenêtres portent un ID
+  `zmkzfighter.ill-integration/…`.
+- **API** sans dépendance obligatoire
+  ([`include/ill-integration.hpp`](include/ill-integration.hpp)) :
+
+```cpp
+#include <zmkzfighter.ill-integration/include/ill-integration.hpp>
+
+if (auto rank = ill_integration::getRank(levelID)) {
+    log::info("#{} sur l'Impossible Levels List", rank.unwrap());
+}
+(void)ill_integration::openLevel(levelID);
+(void)ill_integration::openList("@createur");
+```
+
 ## Données
 
-- La liste vient de `{api-base-url}/levels` (un seul appel, ~1,9 Mo). Elle est
+- La liste vient de `{api-base-url}/levels/details` (~440 Ko compressés), avec
+  repli sur `/levels`, puis `/tags` et `/tiers`. Elle est
   gardée sur le disque : l'écran s'ouvre aussitôt, même hors ligne, puis
   s'actualise en arrière-plan quand le cache a expiré.
 - Le JSON et les vignettes sont décodés hors du thread principal ; les

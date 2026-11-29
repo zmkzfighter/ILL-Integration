@@ -309,6 +309,7 @@ namespace ill {
 
         lvl.points  = tryKeysNum(j, {"levelPoints"}, 0.0);
         lvl.songUrl = tryKeysStr(j, {"nongUrl"}, "");
+        if (!lvl.songUrl.starts_with("http")) lvl.songUrl.clear();
 
         if (entry.contains("tagIds") && entry["tagIds"].isArray()) {
             for (auto const& id : entry["tagIds"]) {

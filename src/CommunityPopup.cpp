@@ -287,8 +287,8 @@ bool TierPopup::init(SelectCallback select) {
                 if (select) select(tier);
             });
         });
-        auto strip = panel({ 4.f, 22.f }, tier.color);
-        strip->setPosition({ 5.f, 16.f });
+        auto strip = panel({ 3.f, 22.f }, tier.color);
+        strip->setPosition({ 4.5f, 16.f });
         row->addChild(strip, 2);
         rows.push_back(row);
     }

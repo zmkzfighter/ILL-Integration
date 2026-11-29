@@ -306,8 +306,7 @@ void LevelDetailsPopup::buildRecords() {
             rows.push_back(listRow({ 164.f, 20.f }, video, [url = record.videoUrl] { web::openLinkInBrowser(url); }));
         }
     }
-    if (rows.empty()) fillListMessage(m_list, "Aucun record valide
-La place est libre !");
+    if (rows.empty()) fillListMessage(m_list, "Aucun record valide\nLa place est libre !");
     else fillList(m_list, rows);
 }
 
@@ -319,8 +318,7 @@ void LevelDetailsPopup::buildHistory() {
         // Entre-temps, l'onglet ou le niveau affiche a pu changer.
         if (!self->m_list || self->m_tab != Tab::History || self->level()->listId != listId) return;
         if (!error.empty()) {
-            fillListMessage(self->m_list, fmt::format("Historique indisponible
-{}", error));
+            fillListMessage(self->m_list, fmt::format("Historique indisponible\n{}", error));
             return;
         }
         std::vector<CCNode*> rows;
