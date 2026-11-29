@@ -185,10 +185,10 @@ namespace ill::explore {
                         kAccent, [ctx] { openProfile(ctx); } },
                     { "GJ_statsBtn_001.png", T("Comparer", "Compare"), T("Duel de records", "Record duel"),
                         kRed, [ctx] { openCompare(ctx); } },
-                    { "GJ_starsIcon_001.png", T("Mes listes", "My lists"), fmt::format(fmt::runtime(T("{} listes", "{} lists")), lists),
+                    { "GJ_starsIcon_001.png", T("Mes listes", "My lists"), fmt::format(fmt::runtime(lists > 1 ? T("{} listes", "{} lists") : T("{} liste", lists == 1 ? "{} list" : "{} lists")), lists),
                         kGreen, [ctx] { openLists(ctx); } },
                     { "GJ_sRecentIcon_001.png", T("Suivi", "Tracking"),
-                        changes > 0 ? fmt::format(fmt::runtime(T("{} nouveautes", "{} updates")), changes) : std::string(T("Rien de neuf", "Nothing new")),
+                        changes > 0 ? fmt::format(fmt::runtime(changes > 1 ? T("{} nouveautes", "{} updates") : T("{} nouveaute", "{} update")), changes) : std::string(T("Rien de neuf", "Nothing new")),
                         kGold, [ctx] { openWhatsNew(ctx); }, changes > 0 },
                     { "GJ_downloadsIcon_001.png", T("Hors ligne", "Offline"), T("Vignettes", "Thumbnails"),
                         kMuted, [] { openOffline(); } },
@@ -608,7 +608,7 @@ namespace ill::explore {
                 Ref<ListsPopup> self = this;
                 createQuickPopup(T("Supprimer la liste ?", "Delete the list?"),
                     fmt::format(fmt::runtime(T("<cy>{}</c> sera supprimee. Les niveaux restent dans la liste ILL.",
-                        "<cy>{}</c> will be deleted. The levels stay on the ILL."), lists[index].name),
+                        "<cy>{}</c> will be deleted. The levels stay on the ILL.")), lists[index].name),
                     T("Annuler", "Cancel"), T("Supprimer", "Delete"),
                     [self, index](FLAlertLayer*, bool confirm) {
                         if (!confirm) return;

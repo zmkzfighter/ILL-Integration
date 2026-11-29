@@ -1,5 +1,6 @@
 #include "Lang.hpp"
 #include <Geode/Geode.hpp>
+#include <atomic>
 #include <cstdlib>
 #include <string_view>
 
@@ -23,14 +24,28 @@ namespace ill {
             }
             return false;
         }
+
+        bool englishFor(std::string_view choice) {
+            static bool const s_systemFrench = systemIsFrench();
+            if (choice == "Francais") return false;
+            if (choice == "English") return true;
+            return !s_systemFrench;
+        }
+
+        // Aussi lu par le thread qui decode la liste : copie tenue a jour sur
+        // le thread principal plutot qu'une lecture du reglage a chaque appel.
+        std::atomic<bool> s_english { true };
     }
 
     bool english() {
-        static bool const s_systemFrench = systemIsFrench();
-        auto choice = Mod::get()->getSettingValue<std::string>("language");
-        if (choice == "Francais") return false;
-        if (choice == "English") return true;
-        return !s_systemFrench;
+        return s_english.load(std::memory_order_relaxed);
     }
 
+}
+
+$on_mod(Loaded) {
+    ill::s_english = ill::englishFor(Mod::get()->getSettingValue<std::string>("language"));
+    listenForSettingChanges<std::string>("language", [](std::string const& value) {
+        ill::s_english = ill::englishFor(value);
+    });
 }

@@ -1,4 +1,5 @@
 #include "LevelCell.hpp"
+#include "Lang.hpp"
 #include "UserData.hpp"
 #include <algorithm>
 #include <vector>
@@ -130,7 +131,7 @@ CCNode* ILLLevelCell::createContent(CCSize const& size, bool completed, int perc
     name->setPosition({ textLeft, size.height * 0.76f });
     root->addChild(name);
 
-    auto creator = label(fmt::format("par {}", m_level->creator), "goldFont.fnt", 0.36f, textWidth);
+    auto creator = label(fmt::format(fmt::runtime(ill::T("par {}", "by {}")), m_level->creator), "goldFont.fnt", 0.36f, textWidth);
     creator->setAnchorPoint({ 0.f, 0.5f });
     creator->setPosition({ textLeft, size.height * 0.5f });
     root->addChild(creator);
@@ -144,9 +145,9 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
     struct Pill { std::string text; ccColor3B bg; ccColor3B fg; };
     std::vector<Pill> pills;
 
-    if (completed)                pills.push_back({ "Reussi", { 46, 150, 80 }, ccWHITE });
+    if (completed)                pills.push_back({ ill::T("Reussi", "Completed"), { 46, 150, 80 }, ccWHITE });
     else if (percent > 0)         pills.push_back({ fmt::format("{}%", percent), { 40, 96, 190 }, ccWHITE });
-    if (!m_level->cleared && !completed) pills.push_back({ "Jamais battu", { 150, 40, 56 }, { 255, 224, 224 } });
+    if (!m_level->cleared && !completed) pills.push_back({ ill::T("Jamais battu", "Never beaten"), { 150, 40, 56 }, { 255, 224, 224 } });
     if (!m_level->cleared && m_level->recordPercent > 0.0)
         pills.push_back({ fmt::format("Record {}", ill::formatPercent(m_level->recordPercent)), { 98, 66, 160 }, ccWHITE });
     if (auto added = m_level->addedString(); !added.empty())
@@ -154,7 +155,7 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
     if (auto len = m_level->lengthString(); !len.empty())
         pills.push_back({ len, kPillDark, kMuted });
     if (m_level->fps > 0.0)       pills.push_back({ fmt::format("{:.0f} FPS", m_level->fps), kPillDark, kMuted });
-    pills.push_back({ fmt::format("Note {:.1f}", m_level->rating), kPillDark, kMuted });
+    pills.push_back({ fmt::format(fmt::runtime(ill::T("Note {:.1f}", "Rating {:.1f}")), m_level->rating), kPillDark, kMuted });
 
     for (auto const& item : pills) {
         auto node = pill(item.text, item.bg, item.fg);
@@ -200,13 +201,13 @@ Button* ILLLevelCell::createCard(ill::LevelPtr level, CCSize const& size, LevelC
     name->setPosition({ 7.f, 20.f });
     root->addChild(name, 2);
 
-    auto info = label(fmt::format("#{}  par {}", level->rank, level->creator), "goldFont.fnt", 0.3f, size.width - 14.f);
+    auto info = label(fmt::format(fmt::runtime(ill::T("#{}  par {}", "#{}  by {}")), level->rank, level->creator), "goldFont.fnt", 0.3f, size.width - 14.f);
     info->setAnchorPoint({ 0.f, 0.5f });
     info->setPosition({ 7.f, 9.f });
     root->addChild(info, 2);
 
     auto added = level->addedString();
-    auto tag = pill(added.empty() ? "Nouveau" : added, { 196, 140, 30 });
+    auto tag = pill(added.empty() ? ill::T("Nouveau", "New") : added, { 196, 140, 30 });
     tag->setPosition({ 6.f, size.height - 11.f });
     root->addChild(tag, 2);
 

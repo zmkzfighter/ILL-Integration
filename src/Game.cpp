@@ -29,7 +29,9 @@ namespace {
 
     // Repere vertical fin sur la barre de progression, avec une legende
     // minuscule au-dessus ou en dessous pour ne rien masquer du niveau.
-    CCNode* makeMark(float barHeight, ccColor3B color, std::string const& caption, bool above) {
+    // La barre est collee au haut de l'ecran : toutes les legendes vont
+    // dessous, celles des objectifs sur une deuxieme ligne.
+    CCNode* makeMark(float barHeight, ccColor3B color, std::string const& caption, bool secondRow) {
         auto mark = CCNode::create();
         auto line = CCLayerColor::create({ color.r, color.g, color.b, 255 }, 1.5f, barHeight + 3.f);
         line->setPosition({ -0.75f, -(barHeight + 3.f) / 2.f });
@@ -38,7 +40,7 @@ namespace {
         auto text = label(caption, "bigFont.fnt", 0.2f);
         text->setColor(color);
         text->setOpacity(225);
-        text->setPosition({ 0.f, above ? barHeight / 2.f + 5.f : -barHeight / 2.f - 5.f });
+        text->setPosition({ 0.f, -barHeight / 2.f - (secondRow ? 11.5f : 5.f) });
         text->setID("caption");
         mark->addChild(text);
         return mark;

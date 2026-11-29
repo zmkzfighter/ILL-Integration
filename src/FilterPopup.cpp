@@ -1,4 +1,5 @@
 #include "FilterPopup.hpp"
+#include "Lang.hpp"
 #include "UIHelpers.hpp"
 #include <Geode/ui/Button.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
@@ -38,9 +39,9 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
     m_apply = std::move(apply);
     m_count = std::move(count);
     this->setID("FilterPopup"_spr);
-    this->setTitle("Filtres", "goldFont.fnt", 0.7f, 18.f);
+    this->setTitle(ill::T("Filtres", "Filters"), "goldFont.fnt", 0.7f, 18.f);
 
-    addTitle("Rang", 244.f);
+    addTitle(ill::T("Rang", "Rank"), 244.f);
     m_minInput = TextInput::create(64.f, "Min");
     m_maxInput = TextInput::create(64.f, "Max");
     for (auto [input, value, x] : { std::tuple { m_minInput, filters.minRank, 106.f },
@@ -52,7 +53,7 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
         input->setCallback([this](std::string const&) { refresh(); });
         m_mainLayer->addChildAtPosition(input, Anchor::BottomLeft, ccp(x, 244.f));
     }
-    auto dash = label("a", "bigFont.fnt", 0.35f);
+    auto dash = label(ill::T("a", "to"), "bigFont.fnt", 0.35f);
     m_mainLayer->addChildAtPosition(dash, Anchor::BottomLeft, ccp(140.f, 244.f));
 
     float x = 208.f;
@@ -65,7 +66,7 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
             });
     }
 
-    addTitle("Statut", 212.f);
+    addTitle(ill::T("Statut", "Status"), 212.f);
     x = 80.f;
     for (int i = 0; i < static_cast<int>(ill::ClearState::COUNT); i++) {
         auto state = static_cast<ill::ClearState>(i);
@@ -77,12 +78,12 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
     addTitle("FPS", 180.f);
     x = 80.f;
     for (int fps : { 0, 60, 144, 240, 360 }) {
-        x = addChip(fps == 0 ? "Tous" : std::to_string(fps), x, 180.f,
+        x = addChip(fps == 0 ? ill::T("Tous", "All") : std::to_string(fps), x, 180.f,
             [this, fps] { return m_filters.fps == fps; },
             [this, fps] { m_filters.fps = fps; });
     }
 
-    addTitle("Duree", 148.f);
+    addTitle(ill::T("Duree", "Length"), 148.f);
     x = 80.f;
     for (int i = 0; i < static_cast<int>(ill::LengthRange::COUNT); i++) {
         auto range = static_cast<ill::LengthRange>(i);
@@ -92,10 +93,10 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
     }
 
     addTitle("Options", 116.f);
-    x = addChip("Jouables seulement", 80.f, 116.f,
+    x = addChip(ill::T("Jouables seulement", "Playable only"), 80.f, 116.f,
         [this] { return m_filters.playableOnly; },
         [this] { m_filters.playableOnly = !m_filters.playableOnly; });
-    addChip("Masquer mes reussites", x, 116.f,
+    addChip(ill::T("Masquer mes reussites", "Hide completed"), x, 116.f,
         [this] { return m_filters.hideCompleted; },
         [this] { m_filters.hideCompleted = !m_filters.hideCompleted; });
 
@@ -108,7 +109,7 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
             [this, state] { m_filters.records = state; });
     }
     // Cree avec son texte le plus long, qui fixe la largeur du bouton.
-    addChip("Tags : 00", x, 84.f,
+    addChip(ill::T("Tags : 00", "Tags: 00"), x, 84.f,
         [this] { return !m_filters.tags.empty(); },
         [this] {
             Ref<FilterPopup> self = this;
@@ -123,13 +124,13 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
     m_countLabel = label("", "bigFont.fnt", 0.4f);
     m_mainLayer->addChildAtPosition(m_countLabel, Anchor::Bottom, ccp(0.f, 60.f));
 
-    m_buttonMenu->addChildAtPosition(textButton("Reinitialiser", "GJ_button_06.png", 0.7f, [this] {
+    m_buttonMenu->addChildAtPosition(textButton(ill::T("Reinitialiser", "Reset"), "GJ_button_06.png", 0.7f, [this] {
         m_filters = {};
         m_minInput->setString("");
         m_maxInput->setString("");
         refresh();
     }), Anchor::Bottom, ccp(-70.f, 28.f));
-    m_buttonMenu->addChildAtPosition(textButton("Appliquer", "GJ_button_01.png", 0.7f, [this] {
+    m_buttonMenu->addChildAtPosition(textButton(ill::T("Appliquer", "Apply"), "GJ_button_01.png", 0.7f, [this] {
         readRanks();
         auto callback = m_apply;
         auto result = m_filters;
@@ -190,11 +191,13 @@ void FilterPopup::refresh() {
     }
     if (m_tagLabel) {
         m_tagLabel->setString(m_filters.tags.empty()
-            ? "Tags..." : fmt::format("Tags : {}", m_filters.tags.size()).c_str());
+            ? "Tags..." : fmt::format(fmt::runtime(ill::T("Tags : {}", "Tags: {}")), m_filters.tags.size()).c_str());
     }
     if (m_countLabel && m_count) {
         auto count = m_count(m_filters);
-        m_countLabel->setString(fmt::format("{} niveau{}", count, count > 1 ? "x" : "").c_str());
+        m_countLabel->setString(fmt::format(fmt::runtime(ill::T(
+            count > 1 ? "{} niveaux" : "{} niveau",
+            count != 1 ? "{} levels" : "{} level")), count).c_str());
         m_countLabel->setColor(count > 0 ? kGreen : kRed);
     }
 }
@@ -213,7 +216,7 @@ bool TagPopup::init(std::vector<int> selected, std::function<void(std::vector<in
     if (!Popup::init(400.f, 270.f, "GJ_square02.png")) return false;
     m_selected = std::move(selected);
     this->setID("TagPopup"_spr);
-    this->setTitle("Tags exiges");
+    this->setTitle(ill::T("Tags exiges", "Required tags"));
 
     auto* api = ill::ImpossibleLevelsAPI::get();
     std::unordered_map<int, int> uses;
@@ -267,10 +270,10 @@ bool TagPopup::init(std::vector<int> selected, std::function<void(std::vector<in
         rows.back()->addChild(button);
         x += size.width + 5.f;
     }
-    if (rows.empty()) fillListMessage(list, "Tags pas encore charges\nActualise la liste");
+    if (rows.empty()) fillListMessage(list, ill::T("Tags pas encore charges\nActualise la liste", "Tags not loaded yet\nRefresh the list"));
     else fillList(list, rows);
 
-    m_buttonMenu->addChildAtPosition(textButton("Valider", "GJ_button_01.png", 0.7f, [this, callback] {
+    m_buttonMenu->addChildAtPosition(textButton(ill::T("Valider", "Confirm"), "GJ_button_01.png", 0.7f, [this, callback] {
         auto apply = callback;
         auto result = m_selected;
         this->onClose(nullptr);
@@ -292,7 +295,7 @@ SortPopup* SortPopup::create(ill::SortMode current, std::function<void(ill::Sort
 bool SortPopup::init(ill::SortMode current, std::function<void(ill::SortMode)> callback) {
     if (!Popup::init(260.f, 224.f, "GJ_square02.png")) return false;
     this->setID("SortPopup"_spr);
-    this->setTitle("Trier par");
+    this->setTitle(ill::T("Trier par", "Sort by"));
 
     for (int i = 0; i < static_cast<int>(ill::SortMode::COUNT); i++) {
         auto mode = static_cast<ill::SortMode>(i);
@@ -331,14 +334,14 @@ PagePopup* PagePopup::create(int pageCount, std::function<void(int)> callback) {
 bool PagePopup::init(int pageCount, std::function<void(int)> callback) {
     if (!Popup::init(220.f, 130.f, "GJ_square02.png")) return false;
     this->setID("PagePopup"_spr);
-    this->setTitle("Aller a la page");
+    this->setTitle(ill::T("Aller a la page", "Go to page"));
 
     m_input = TextInput::create(110.f, fmt::format("1 - {}", pageCount));
     m_input->setCommonFilter(CommonFilter::Uint);
     m_input->setMaxCharCount(5);
     m_mainLayer->addChildAtPosition(m_input, Anchor::Center, ccp(0.f, 4.f));
 
-    m_buttonMenu->addChildAtPosition(textButton("Aller", "GJ_button_01.png", 0.75f, [this, pageCount, callback] {
+    m_buttonMenu->addChildAtPosition(textButton(ill::T("Aller", "Go"), "GJ_button_01.png", 0.75f, [this, pageCount, callback] {
         int page = numberOf(m_input);
         if (page <= 0) return;
         auto apply = callback;

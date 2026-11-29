@@ -332,7 +332,7 @@ namespace ill {
     std::string shareText(ImpossibleLevel const& level) {
         std::string out = fmt::format("**#{} {}** - {} ({})", level.rank, level.name,
             fmt::format(fmt::runtime(T("par {}", "by {}")), level.creator), "Impossible Levels List");
-        if (level.levelID > 0) out += fmt::format("\nID : {}", level.levelID);
+        if (level.levelID > 0) out += fmt::format(fmt::runtime(T("\nID : {}", "\nID: {}")), level.levelID);
         if (!level.records.empty()) {
             auto const& top = level.records.front();
             out += fmt::format(fmt::runtime(T("\nMeilleur record : {} par {}", "\nBest record: {} by {}")), top.runString(), top.player);

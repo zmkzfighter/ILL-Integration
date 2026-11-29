@@ -1,6 +1,7 @@
 // _CRT_SECURE_NO_WARNINGS est defini dans CMakeLists.txt (le PCH de Geode
 // est force-inclut avant ce fichier, un #define ici serait sans effet).
 #include "ImpossibleLevelsAPI.hpp"
+#include "Lang.hpp"
 #include "UserData.hpp"
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
@@ -129,7 +130,7 @@ namespace ill {
 
             auto jsonRes = matjson::parse(body);
             if (!jsonRes) {
-                out.error = "Reponse invalide (pas du JSON)";
+                out.error = T("Reponse invalide (pas du JSON)", "Invalid response (not JSON)");
                 return out;
             }
             matjson::Value root = std::move(jsonRes).unwrap();
@@ -146,7 +147,7 @@ namespace ill {
                 }
             }
             if (!arrPtr) {
-                out.error = "Format de reponse inattendu";
+                out.error = T("Format de reponse inattendu", "Unexpected response format");
                 return out;
             }
 
@@ -162,7 +163,7 @@ namespace ill {
                 out.levels.push_back(std::make_shared<ImpossibleLevel const>(std::move(lvl)));
             }
             if (out.levels.empty()) {
-                out.error = "La liste recue est vide";
+                out.error = T("La liste recue est vide", "The received list is empty");
                 return out;
             }
 
@@ -192,8 +193,8 @@ namespace ill {
                 out.text = res.string().unwrapOr("");
             } else {
                 out.error = res.code() > 0
-                    ? fmt::format("Erreur HTTP {}", res.code())
-                    : std::string("Pas de connexion au serveur");
+                    ? fmt::format(fmt::runtime(T("Erreur HTTP {}", "HTTP error {}")), res.code())
+                    : std::string(T("Pas de connexion au serveur", "No connection to the server"));
             }
             co_return out;
         }
@@ -257,7 +258,7 @@ namespace ill {
                 std::vector<T> out;
                 if (!body.error.empty()) return done(std::move(out), body.error);
                 auto json = matjson::parse(body.text);
-                if (!json || !json.unwrap().isArray()) return done(std::move(out), "Reponse invalide");
+                if (!json || !json.unwrap().isArray()) return done(std::move(out), ill::T("Reponse invalide", "Invalid response"));
                 auto array = std::move(json).unwrap();
                 for (auto const& entry : array) out.push_back(parse(entry));
                 done(std::move(out), "");
@@ -289,9 +290,9 @@ namespace ill {
         // `levelId` est une chaine, parfois "N/A" -> 0.
         lvl.levelID = static_cast<int>(tryKeysNum(j, {"levelId"}, 0));
 
-        lvl.name    = tryKeysStr(j, {"name"}, "Inconnu");
-        lvl.creator = tryKeysStr(j, {"uploader"}, "Inconnu");
-        if (lvl.creator.empty() || lvl.creator == "N/A") lvl.creator = "Inconnu";
+        lvl.name    = tryKeysStr(j, {"name"}, T("Inconnu", "Unknown"));
+        lvl.creator = tryKeysStr(j, {"uploader"}, T("Inconnu", "Unknown"));
+        if (lvl.creator.empty() || lvl.creator == "N/A") lvl.creator = T("Inconnu", "Unknown");
         lvl.nameLower    = lowered(lvl.name);
         lvl.creatorLower = lowered(lvl.creator);
 
@@ -373,9 +374,9 @@ namespace ill {
         if (addedTimestamp <= 0) return "";
         auto days = (static_cast<long long>(std::time(nullptr)) - addedTimestamp) / 86400;
         if (days < 0 || days > 60) return "";
-        if (days == 0) return "aujourd'hui";
-        if (days == 1) return "hier";
-        return fmt::format("il y a {} j", days);
+        if (days == 0) return T("aujourd'hui", "today");
+        if (days == 1) return T("hier", "yesterday");
+        return fmt::format(fmt::runtime(T("il y a {} j", "{}d ago")), days);
     }
 
     int Filters::activeCount() const {
@@ -493,7 +494,7 @@ namespace ill {
         fetchArray<LeaderboardEntry>("/records/leaderboard?includeRecords=false",
             [](matjson::Value const& j) {
                 LeaderboardEntry entry;
-                entry.name      = tryKeysStr(j, {"playerName"}, "Inconnu");
+                entry.name      = tryKeysStr(j, {"playerName"}, T("Inconnu", "Unknown"));
                 entry.nameLower = lowered(entry.name);
                 entry.points    = tryKeysNum(j, {"totalPoints"}, 0.0);
                 entry.records   = static_cast<int>(tryKeysNum(j, {"recordCount"}, 0));
@@ -537,7 +538,7 @@ namespace ill {
                 FormerTop top;
                 top.listId    = static_cast<int>(tryKeysNum(j, {"database_id"}, 0));
                 top.levelID   = static_cast<int>(tryKeysNum(j, {"level_id"}, 0));
-                top.name      = tryKeysStr(j, {"level_name"}, "Inconnu");
+                top.name      = tryKeysStr(j, {"level_name"}, T("Inconnu", "Unknown"));
                 top.timestamp = parseDateToEpoch(j, {"date_active"});
                 return top;
             },
@@ -597,31 +598,31 @@ namespace ill {
 
     char const* sortModeName(SortMode mode) {
         switch (mode) {
-            case SortMode::NameAZ:      return "Nom A-Z";
-            case SortMode::NameZA:      return "Nom Z-A";
-            case SortMode::RecentFirst: return "Ajout recent";
-            case SortMode::OldestFirst: return "Ajout ancien";
-            case SortMode::LengthDesc:  return "Duree";
-            case SortMode::RatingDesc:  return "Note";
+            case SortMode::NameAZ:      return T("Nom A-Z", "Name A-Z");
+            case SortMode::NameZA:      return T("Nom Z-A", "Name Z-A");
+            case SortMode::RecentFirst: return T("Ajout recent", "Newest");
+            case SortMode::OldestFirst: return T("Ajout ancien", "Oldest");
+            case SortMode::LengthDesc:  return T("Duree", "Length");
+            case SortMode::RatingDesc:  return T("Note", "Rating");
             case SortMode::PointsDesc:  return "Points";
             case SortMode::RecordDesc:  return "Record";
-            default:                    return "Rang";
+            default:                    return T("Rang", "Rank");
         }
     }
 
     char const* clearStateName(ClearState state) {
         switch (state) {
-            case ClearState::NeverBeaten: return "Jamais battu";
-            case ClearState::Beaten:      return "Deja battu";
-            default:                      return "Tous";
+            case ClearState::NeverBeaten: return T("Jamais battu", "Never beaten");
+            case ClearState::Beaten:      return T("Deja battu", "Beaten");
+            default:                      return T("Tous", "All");
         }
     }
 
     char const* recordStateName(RecordState state) {
         switch (state) {
-            case RecordState::With:    return "Avec record";
-            case RecordState::Without: return "Sans record";
-            default:                   return "Tous";
+            case RecordState::With:    return T("Avec record", "With record");
+            case RecordState::Without: return T("Sans record", "No record");
+            default:                   return T("Tous", "All");
         }
     }
 
@@ -631,7 +632,7 @@ namespace ill {
             case LengthRange::Under1m:  return "30 s - 1 min";
             case LengthRange::Under2m:  return "1 - 2 min";
             case LengthRange::Over2m:   return "> 2 min";
-            default:                    return "Toutes";
+            default:                    return T("Toutes", "All");
         }
     }
 

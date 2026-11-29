@@ -1,4 +1,5 @@
 #include "CommunityPopup.hpp"
+#include "Lang.hpp"
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
 #include <Geode/utils/web.hpp>
@@ -61,9 +62,11 @@ bool CommunityPopup::init(LevelDetailsPopup::Callbacks callbacks) {
     if (!Popup::init(kWidth, kHeight, "GJ_square02.png")) return false;
     m_callbacks = std::move(callbacks);
     this->setID("CommunityPopup"_spr);
-    this->setTitle("Communaute");
+    this->setTitle(ill::T("Communaute", "Community"));
 
-    char const* names[] = { "Classement", "Derniers records", "Ex-numeros 1" };
+    char const* names[] = {
+        ill::T("Classement", "Leaderboard"), ill::T("Derniers records", "Latest records"), ill::T("Ex-numeros 1", "Former #1s")
+    };
     for (size_t i = 0; i < m_tabs.size(); i++) {
         CCSize size { 112.f, 20.f };
         auto node = CCNode::create();
@@ -81,14 +84,14 @@ bool CommunityPopup::init(LevelDetailsPopup::Callbacks callbacks) {
         m_buttonMenu->addChildAtPosition(btn, Anchor::Top, ccp((static_cast<float>(i) - 1.f) * 118.f, -48.f));
     }
 
-    m_search = TextInput::create(kListWidth / 0.8f, "Chercher un joueur");
+    m_search = TextInput::create(kListWidth / 0.8f, ill::T("Chercher un joueur", "Find a player"));
     m_search->setScale(0.8f);
     m_search->setCallback([this](std::string const&) { showLeaderboard(); });
     m_mainLayer->addChildAtPosition(m_search, Anchor::Top, ccp(0.f, -76.f));
 
     m_list = addList(m_mainLayer, 20.f, kHeight - 98.f);
 
-    auto site = label("Site web", "bigFont.fnt", 0.3f);
+    auto site = label(ill::T("Site web", "Website"), "bigFont.fnt", 0.3f);
     auto siteNode = CCNode::create();
     siteNode->setContentSize({ 54.f, 18.f });
     siteNode->setAnchorPoint({ 0.5f, 0.5f });
@@ -124,12 +127,12 @@ void CommunityPopup::select(Tab tab) {
 }
 
 void CommunityPopup::showLeaderboard() {
-    fillListMessage(m_list, "Chargement...");
+    fillListMessage(m_list, ill::T("Chargement...", "Loading..."));
     Ref<CommunityPopup> self = this;
     ImpossibleLevelsAPI::get()->fetchLeaderboard([self](auto const& entries, std::string const& error) {
         if (self->m_tab != Tab::Leaderboard) return;
         if (!error.empty()) {
-            fillListMessage(self->m_list, fmt::format("Classement indisponible\n{}", error));
+            fillListMessage(self->m_list, fmt::format(fmt::runtime(ill::T("Classement indisponible\n{}", "Leaderboard unavailable\n{}")), error));
             return;
         }
 
@@ -140,8 +143,10 @@ void CommunityPopup::showLeaderboard() {
             RowSpec spec;
             spec.lead = fmt::format("#{}", entry.place);
             spec.leadColor = rankColor(entry.place);
-            spec.title = mine ? fmt::format("{}  (toi)", entry.name) : entry.name;
-            spec.subtitle = fmt::format("{} record{}", entry.records, entry.records > 1 ? "s" : "");
+            spec.title = mine ? fmt::format(fmt::runtime(ill::T("{}  (toi)", "{}  (you)")), entry.name) : entry.name;
+            spec.subtitle = fmt::format(fmt::runtime(ill::T(
+                entry.records > 1 ? "{} records" : "{} record",
+                entry.records != 1 ? "{} records" : "{} record")), entry.records);
             spec.value = fmt::format("{:.0f} pts", entry.points);
             spec.valueColor = kYellow;
             if (mine) spec.background = kRowDone;
@@ -161,7 +166,7 @@ void CommunityPopup::showLeaderboard() {
             if (!query.empty() && entry.nameLower.find(query) == std::string::npos) continue;
             add(entry, !me.empty() && entry.nameLower == me);
         }
-        if (rows.empty()) fillListMessage(self->m_list, "Aucun joueur trouve");
+        if (rows.empty()) fillListMessage(self->m_list, ill::T("Aucun joueur trouve", "No player found"));
         else {
             fillList(self->m_list, rows);
             animateRows(self->m_list);
@@ -173,7 +178,7 @@ void CommunityPopup::showRecords() {
     auto records = ImpossibleLevelsAPI::get()->latestRecords(60);
     std::vector<CCNode*> rows;
     for (auto const& item : records) rows.push_back(recordRow(item, true, m_callbacks));
-    if (rows.empty()) fillListMessage(m_list, "Aucun record connu\nActualise la liste");
+    if (rows.empty()) fillListMessage(m_list, ill::T("Aucun record connu\nActualise la liste", "No known records\nRefresh the list"));
     else {
         fillList(m_list, rows);
         animateRows(m_list);
@@ -181,12 +186,12 @@ void CommunityPopup::showRecords() {
 }
 
 void CommunityPopup::showFormerTops() {
-    fillListMessage(m_list, "Chargement...");
+    fillListMessage(m_list, ill::T("Chargement...", "Loading..."));
     Ref<CommunityPopup> self = this;
     ImpossibleLevelsAPI::get()->fetchFormerTops([self](auto const& tops, std::string const& error) {
         if (self->m_tab != Tab::FormerTops) return;
         if (!error.empty()) {
-            fillListMessage(self->m_list, fmt::format("Historique indisponible\n{}", error));
+            fillListMessage(self->m_list, fmt::format(fmt::runtime(ill::T("Historique indisponible\n{}", "History unavailable\n{}")), error));
             return;
         }
         std::vector<CCNode*> rows;
@@ -196,14 +201,15 @@ void CommunityPopup::showFormerTops() {
             spec.lead = level ? fmt::format("#{}", level->rank) : "-";
             spec.leadColor = rankColor(level ? level->rank : 0);
             spec.title = level ? level->name : top.name;
-            spec.subtitle = level ? fmt::format("par {}", level->creator) : "absent de la liste actuelle";
+            spec.subtitle = level ? fmt::format(fmt::runtime(ill::T("par {}", "by {}")), level->creator)
+                                  : ill::T("absent de la liste actuelle", "not in the current list");
             spec.value = ill::formatDate(top.timestamp);
             spec.valueColor = kMuted;
             std::function<void()> open;
             if (level) open = [level, popup = self.data()] { openLevel(level, popup->m_callbacks); };
             rows.push_back(listRow({ kListWidth, 32.f }, spec, std::move(open)));
         }
-        if (rows.empty()) fillListMessage(self->m_list, "Aucune donnee");
+        if (rows.empty()) fillListMessage(self->m_list, ill::T("Aucune donnee", "No data"));
         else {
             fillList(self->m_list, rows);
             animateRows(self->m_list);
@@ -237,10 +243,13 @@ bool PlayerPopup::init(std::string const& player, LevelDetailsPopup::Callbacks c
         completed++;
         if (hardest == 0 || item.level->rank < hardest) hardest = item.level->rank;
     }
-    auto text = fmt::format("{} record{}   |   {} niveau{} reussi{}",
-        records.size(), records.size() > 1 ? "s" : "",
-        completed, completed > 1 ? "x" : "", completed > 1 ? "s" : "");
-    if (hardest > 0) text += fmt::format("   |   le plus dur : #{}", hardest);
+    auto text = fmt::format(fmt::runtime(ill::T(
+            records.size() > 1 ? "{} records" : "{} record",
+            records.size() != 1 ? "{} records" : "{} record")), records.size())
+        + fmt::format(fmt::runtime(ill::T(
+            completed > 1 ? "   |   {} niveaux reussis" : "   |   {} niveau reussi",
+            completed != 1 ? "   |   {} levels completed" : "   |   {} level completed")), completed);
+    if (hardest > 0) text += fmt::format(fmt::runtime(ill::T("   |   le plus dur : #{}", "   |   hardest: #{}")), hardest);
     auto summary = label(text, "chatFont.fnt", 0.6f, kListWidth);
     summary->setColor(kMuted);
     m_mainLayer->addChildAtPosition(summary, Anchor::Top, ccp(0.f, -44.f));
@@ -251,7 +260,7 @@ bool PlayerPopup::init(std::string const& player, LevelDetailsPopup::Callbacks c
         if (rows.size() >= kMaxRows) break;
         rows.push_back(recordRow(item, false, callbacks));
     }
-    if (rows.empty()) fillListMessage(list, "Aucun record connu pour ce joueur");
+    if (rows.empty()) fillListMessage(list, ill::T("Aucun record connu pour ce joueur", "No known records for this player"));
     else {
         fillList(list, rows);
         animateRows(list);
@@ -274,7 +283,7 @@ TierPopup* TierPopup::create(SelectCallback select) {
 bool TierPopup::init(SelectCallback select) {
     if (!Popup::init(kWidth, kHeight, "GJ_square02.png")) return false;
     this->setID("TierPopup"_spr);
-    this->setTitle("Paliers de la liste");
+    this->setTitle(ill::T("Paliers de la liste", "List tiers"));
 
     auto* api = ImpossibleLevelsAPI::get();
     auto list = addList(m_mainLayer, 20.f, kHeight - 42.f);
@@ -288,7 +297,7 @@ bool TierPopup::init(SelectCallback select) {
         }
         RowSpec spec;
         spec.title = tier.name;
-        spec.subtitle = fmt::format("Rangs {} a {}", tier.firstRank, tier.lastRank);
+        spec.subtitle = fmt::format(fmt::runtime(ill::T("Rangs {} a {}", "Ranks {} to {}")), tier.firstRank, tier.lastRank);
         spec.value = fmt::format("{} / {}", completed, total);
         spec.valueColor = completed > 0 ? kGreen : kMuted;
 
@@ -304,7 +313,7 @@ bool TierPopup::init(SelectCallback select) {
         row->addChild(strip, 2);
         rows.push_back(row);
     }
-    if (rows.empty()) fillListMessage(list, "Paliers pas encore charges\nActualise la liste");
+    if (rows.empty()) fillListMessage(list, ill::T("Paliers pas encore charges\nActualise la liste", "Tiers not loaded yet\nRefresh the list"));
     else {
         fillList(list, rows);
         animateRows(list);
