@@ -91,18 +91,30 @@ class $modify(ILLPlayLayer, PlayLayer) {
         if (m_fields->level || m_isPlatformer) return;
         m_fields->level = ill::ImpossibleLevelsAPI::get()->byGameID(levelID);
         if (!m_fields->level) return;
-        if (hudEnabled() && m_progressBar) {
-            float height = m_progressBar->getContentSize().height;
-            m_fields->bestMark = makeMark(height, kAccent, "PB", false);
-            m_fields->recordMark = makeMark(height, kGold, "WR", false);
-            m_fields->rouletteMark = makeMark(height, kPurple, "", true);
-            m_fields->dailyMark = makeMark(height, kCyan, T("DEFI", "DAILY"), true);
-            for (auto* mark : { m_fields->bestMark, m_fields->recordMark, m_fields->rouletteMark, m_fields->dailyMark }) {
-                mark->setVisible(false);
-                m_progressBar->addChild(mark, 5);
-            }
-        }
+        createHud();
         startAttempt(false);
+    }
+
+    // Niveau en ligne : GD ne cree la barre de progression que dans
+    // setupHasCompleted, souvent apres setupILL.
+    void setupHasCompleted() {
+        PlayLayer::setupHasCompleted();
+        if (!m_fields->level || m_fields->bestMark) return;
+        createHud();
+        startAttempt(false);
+    }
+
+    void createHud() {
+        if (m_fields->bestMark || !hudEnabled() || !m_progressBar) return;
+        float height = m_progressBar->getContentSize().height;
+        m_fields->bestMark = makeMark(height, kAccent, "PB", false);
+        m_fields->recordMark = makeMark(height, kGold, "WR", false);
+        m_fields->rouletteMark = makeMark(height, kPurple, "", true);
+        m_fields->dailyMark = makeMark(height, kCyan, T("DEFI", "DAILY"), true);
+        for (auto* mark : { m_fields->bestMark, m_fields->recordMark, m_fields->rouletteMark, m_fields->dailyMark }) {
+            mark->setVisible(false);
+            m_progressBar->addChild(mark, 5);
+        }
     }
 
     CCPoint markPos(double percent) {
