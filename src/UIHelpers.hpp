@@ -80,6 +80,14 @@ namespace ill::ui {
     cocos2d::CCNode* progressBar(
         cocos2d::CCSize const& size, int percent, cocos2d::ccColor3B color, bool animate = false, float delay = 0.f);
 
+    // Bouton texte sur fond arrondi.
+    CCMenuItemSpriteExtra* textButton(std::string const& text, cocos2d::CCSize const& size,
+        cocos2d::ccColor3B color, std::function<void()> action, float scale = 0.34f);
+    // Sprite du jeu ramene a `size`, nullptr si la frame n'existe pas.
+    cocos2d::CCSprite* frameSprite(char const* frame, float size);
+    // Liste defilante sur fond sombre, centree en x, entre `bottom` et `top`.
+    geode::ScrollLayer* addScrollList(cocos2d::CCNode* parent, float centerX, float width, float bottom, float top);
+
     // --- Animations et sons
 
     // Apparition avec rebond, jusqu'a l'echelle actuelle du noeud.

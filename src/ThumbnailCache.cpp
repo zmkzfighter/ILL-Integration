@@ -13,8 +13,36 @@ namespace ill {
             bool missing = false;
         };
 
-        arc::Future<Decoded> downloadImage(std::string url) {
+        asp::fs::Path diskDir() {
+            return Mod::get()->getSaveDir() / "thumbnails";
+        }
+
+        asp::fs::Path diskPath(int levelID) {
+            return diskDir() / fmt::format("{}.img", levelID);
+        }
+
+        bool diskEnabled() {
+            return Mod::get()->getSettingValue<bool>("thumbnail-disk-cache");
+        }
+
+        CCImage* decode(ByteVector const& data) {
+            auto* image = new CCImage();
+            if (image->initWithImageData(const_cast<uint8_t*>(data.data()), static_cast<int>(data.size()))) return image;
+            delete image;
+            return nullptr;
+        }
+
+        // Tout se passe hors du thread principal : lecture, telechargement,
+        // ecriture et decodage.
+        arc::Future<Decoded> downloadImage(std::string url, asp::fs::Path path, bool disk) {
             Decoded out;
+            if (disk) {
+                if (auto bytes = file::readBinary(path); bytes.isOk()) {
+                    out.image = decode(bytes.unwrap());
+                    if (out.image) co_return out;
+                }
+            }
+
             auto req = web::WebRequest();
             req.userAgent("ImpossibleLevelsGeodeMod/1.1");
             req.timeout(asp::Duration::fromSecs(15));
@@ -28,13 +56,74 @@ namespace ill {
             // GD decode le WebP nativement. Fait ici, hors du thread
             // principal : un decodage par image provoquait des saccades.
             auto data = std::move(res).data();
-            auto* image = new CCImage();
-            if (image->initWithImageData(data.data(), static_cast<int>(data.size()))) {
-                out.image = image;
-            } else {
-                delete image;
+            out.image = decode(data);
+            if (out.image && disk) {
+                (void)file::createDirectoryAll(diskDir());
+                (void)file::writeBinarySafe(path, data);
             }
             co_return out;
+        }
+
+        // true si la vignette est sur le disque a la fin.
+        arc::Future<bool> saveToDisk(std::string url, asp::fs::Path path) {
+            if (asp::fs::exists(path)) co_return true;
+            auto req = web::WebRequest();
+            req.userAgent("ImpossibleLevelsGeodeMod/1.2");
+            req.timeout(asp::Duration::fromSecs(15));
+            auto res = co_await req.get(url);
+            if (!res.ok()) co_return false;
+            auto data = std::move(res).data();
+            (void)file::createDirectoryAll(diskDir());
+            co_return file::writeBinarySafe(path, data).isOk();
+        }
+
+        arc::Future<size_t> removeAll(asp::fs::Path dir) {
+            size_t removed = 0;
+            if (auto files = file::readDirectory(dir); files.isOk()) {
+                for (auto const& path : files.unwrap()) {
+                    if (asp::fs::remove(path).isOk()) removed++;
+                }
+            }
+            co_return removed;
+        }
+
+        struct Usage {
+            size_t files = 0;
+            uint64_t bytes = 0;
+        };
+
+        arc::Future<Usage> measure(asp::fs::Path dir) {
+            Usage out;
+            if (auto files = file::readDirectory(dir); files.isOk()) {
+                for (auto const& path : files.unwrap()) {
+                    out.files++;
+                    out.bytes += asp::fs::fileSize(path).unwrapOr(0);
+                }
+            }
+            co_return out;
+        }
+
+        struct Prefetch {
+            std::vector<int> ids;
+            size_t next = 0;
+            size_t done = 0;
+            size_t running = 0;
+            std::string base;
+            std::function<void(size_t, size_t)> progress;
+        };
+
+        void pumpPrefetch(std::shared_ptr<Prefetch> job) {
+            while (job->running < 3 && job->next < job->ids.size()) {
+                int id = job->ids[job->next++];
+                job->running++;
+                auto url = fmt::format("{}/thumbnail/{}/small", job->base, id);
+                async::spawn(saveToDisk(std::move(url), diskPath(id)), [job](bool) {
+                    job->running--;
+                    job->done++;
+                    if (job->progress) job->progress(job->done, job->ids.size());
+                    pumpPrefetch(job);
+                });
+            }
         }
     }
 
@@ -116,7 +205,7 @@ namespace ill {
         auto base = Mod::get()->getSettingValue<std::string>("thumbnail-base-url");
         auto url = fmt::format("{}/thumbnail/{}/small", base, levelID);
 
-        async::spawn(downloadImage(std::move(url)), [this, levelID](Decoded result) {
+        async::spawn(downloadImage(std::move(url), diskPath(levelID), diskEnabled()), [this, levelID](Decoded result) {
             m_inFlight.erase(levelID);
             m_priority.erase(levelID);
 
@@ -137,6 +226,31 @@ namespace ill {
 
             deliver(levelID, tex);
             pump();
+        });
+    }
+
+    void ThumbnailCache::prefetch(std::vector<int> levelIDs, std::function<void(size_t, size_t)> progress) {
+        std::erase_if(levelIDs, [](int id) { return id <= 0; });
+        auto job = std::make_shared<Prefetch>();
+        job->ids = std::move(levelIDs);
+        job->base = Mod::get()->getSettingValue<std::string>("thumbnail-base-url");
+        job->progress = std::move(progress);
+        if (job->ids.empty()) {
+            if (job->progress) job->progress(0, 0);
+            return;
+        }
+        pumpPrefetch(job);
+    }
+
+    void ThumbnailCache::clearDisk(std::function<void()> done) {
+        async::spawn(removeAll(diskDir()), [done = std::move(done)](size_t) {
+            if (done) done();
+        });
+    }
+
+    void ThumbnailCache::diskUsage(std::function<void(size_t, uint64_t)> callback) {
+        async::spawn(measure(diskDir()), [callback = std::move(callback)](Usage usage) {
+            if (callback) callback(usage.files, usage.bytes);
         });
     }
 

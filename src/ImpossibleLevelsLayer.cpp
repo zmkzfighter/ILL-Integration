@@ -1,6 +1,8 @@
 #include "ImpossibleLevelsLayer.hpp"
 #include "CommunityPopup.hpp"
 #include "FilterPopup.hpp"
+#include "Insights.hpp"
+#include "Lang.hpp"
 #include "LevelCell.hpp"
 #include "LevelDetailsPopup.hpp"
 #include "ThumbnailCache.hpp"
@@ -10,6 +12,7 @@
 #include <Geode/binding/GJSearchObject.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/LevelInfoLayer.hpp>
+#include <Geode/ui/Button.hpp>
 #include <Geode/ui/LoadingSpinner.hpp>
 #include <Geode/ui/Scrollbar.hpp>
 #include <algorithm>
@@ -218,7 +221,7 @@ void ImpossibleLevelsLayer::setupHeader(CCMenu* menu, float listWidth) {
     tabMenu->setLayout(
         RowLayout::create()->setGap(6.f)->setAxisAlignment(AxisAlignment::Center)->setAutoScale(false));
     tabMenu->setID("tab-menu"_spr);
-    const float tabWidth = (listWidth - 18.f) / 4.f;
+    const float tabWidth = (listWidth - 24.f) / 5.f;
     for (size_t i = 0; i < m_tabs.size(); i++) {
         auto category = static_cast<ListCategory>(i);
         auto btn = panelButton(kTabNames[i], { tabWidth, 22.f }, kPanel, [this, category] { setCategory(category); });
@@ -226,6 +229,19 @@ void ImpossibleLevelsLayer::setupHeader(CCMenu* menu, float listWidth) {
         m_tabs[i] = { btn.background, btn.text };
         tabMenu->addChild(btn.item);
     }
+    auto explore = panelButton(ill::T("Explorer", "Explore"), { tabWidth, 22.f }, { 196, 140, 30 }, [this] { openExplore(); });
+    explore.item->m_scaleMultiplier = 1.08f;
+    explore.item->setID("explore-button"_spr);
+    // Pastille : defi du jour a faire ou nouveautes sur les niveaux suivis.
+    auto dot = panel({ 9.f, 9.f }, kRed);
+    dot->setPosition({ tabWidth - 3.f, 19.f });
+    dot->runAction(CCRepeatForever::create(CCSequence::create(
+        CCEaseSineInOut::create(CCScaleTo::create(0.55f, 1.25f)),
+        CCEaseSineInOut::create(CCScaleTo::create(0.55f, 1.f)),
+        nullptr)));
+    explore.item->getNormalImage()->addChild(dot, 3);
+    m_exploreDot = dot;
+    tabMenu->addChild(explore.item);
     tabMenu->updateLayout();
     this->addChildAtPosition(tabMenu, Anchor::Top, ccp(0.f, -53.f), false);
     tabMenu->setZOrder(5);
@@ -362,7 +378,16 @@ void ImpossibleLevelsLayer::reloadData(bool forceNetwork) {
             self->updateChrome();
             return;
         }
-        if (result.success && !result.pending) self->announceNewLevels(forceNetwork);
+        if (result.success && !result.pending) {
+            self->announceNewLevels(forceNetwork);
+            auto changes = ill::trackedChanges().size();
+            if (changes > 0) {
+                Notification::create(fmt::format(fmt::runtime(ill::T(
+                    "Tes niveaux suivis ont bouge ({}) : Explorer > Quoi de neuf",
+                    "Your tracked levels changed ({}): Explore > What's new")), changes),
+                    NotificationIcon::Info)->show();
+            }
+        }
         self->updateProgressLabel();
         self->refresh(true);
     });
@@ -403,8 +428,9 @@ void ImpossibleLevelsLayer::updateProgressLabel() {
 }
 
 void ImpossibleLevelsLayer::refresh(bool keepScroll) {
+    if (s_state.personalList >= static_cast<int>(ill::UserData::get()->lists().size())) s_state.personalList = -1;
     m_results = ill::ImpossibleLevelsAPI::get()->filter(
-        s_state.category, s_state.search, s_state.filters, s_state.sort);
+        s_state.category, s_state.search, s_state.filters, s_state.sort, s_state.personalList);
 
     auto pageSize = std::max<int64_t>(1, Mod::get()->getSettingValue<int64_t>("page-size"));
     m_pageCount = std::max(1, static_cast<int>((m_results.size() + pageSize - 1) / pageSize));
@@ -430,6 +456,8 @@ void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
         && s_state.search.empty() && s_state.filters.activeCount() == 0) {
         if (auto featured = createFeatured(width, !showsTiers())) nodes.push_back(featured);
     }
+    const bool collections = s_state.category == ListCategory::Favorites && s_state.page == 0;
+    if (collections) nodes.push_back(createCollections(width));
 
     ILLLevelCell::Callbacks callbacks {
         [this](auto const& lvl) { openDetails(lvl); },
@@ -462,6 +490,13 @@ void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
     m_scrollLayer->m_contentLayer->setContentSize({ width, total });
     m_scrollLayer->scrollToFromTop(scroll);
 
+    if (m_animateRows) {
+        m_animateRows = false;
+        for (size_t i = collections ? 1 : 0, n = 0; i < nodes.size() && n < 10; i++, n++) {
+            slideIn(nodes[i], 0.025f * static_cast<float>(n));
+        }
+    }
+
     if (m_scrollbar) m_scrollbar->setVisible(total > m_scrollLayer->getContentSize().height + 1.f);
     m_built = m_built || !nodes.empty();
 }
@@ -492,6 +527,109 @@ CCNode* ImpossibleLevelsLayer::createTierHeader(ill::Tier const& tier, float wid
     range->setAnchorPoint({ 1.f, 0.5f });
     range->setPosition({ width - 12.f, 11.5f });
     root->addChild(range);
+    return root;
+}
+
+// Onglet Favoris : puces des favoris et des listes perso, plus un bandeau
+// quand des niveaux suivis ont bouge.
+CCNode* ImpossibleLevelsLayer::createCollections(float width) {
+    auto* user = ill::UserData::get();
+    const size_t changes = ill::trackedChanges().size();
+
+    const float chipHeight = 20.f, gap = 5.f, inner = width - 16.f;
+    struct Placed { CCNode* node; float x; int row; };
+    std::vector<Placed> placed;
+    float x = 0.f;
+    int rows = 1;
+
+    auto addChip = [&](std::string const& text, ccColor3B color, std::function<void()> action) {
+        auto lbl = label(text, "bigFont.fnt", 0.3f, 150.f);
+        CCSize size { lbl->getScaledContentSize().width + 16.f, chipHeight };
+        auto root = CCNode::create();
+        root->setContentSize(size);
+        root->setAnchorPoint({ 0.5f, 0.5f });
+        auto bg = panel(size, color, 235);
+        bg->setPosition(size / 2.f);
+        root->addChild(bg);
+        lbl->setPosition({ size.width / 2.f, size.height / 2.f + 0.5f });
+        root->addChild(lbl);
+        auto button = Button::createWithNode(root, [action = std::move(action)](Button*) { action(); });
+        button->setScaleMultiplier(1.06f);
+        button->setSwallowTouches(false);
+        button->setDragCancelDistance(10.f);
+
+        if (x > 0.f && x + size.width > inner) {
+            x = 0.f;
+            rows++;
+        }
+        placed.push_back({ button, x + size.width / 2.f, rows - 1 });
+        x += size.width + gap;
+    };
+
+    auto select = [this](int index) {
+        if (s_state.personalList == index) return;
+        s_state.personalList = index;
+        s_state.page = 0;
+        m_animateRows = true;
+        playSound("gold02.ogg");
+        // Differe : la puce touchee fait partie de la page reconstruite.
+        this->scheduleOnce(schedule_selector(ImpossibleLevelsLayer::onDeferredRefresh), 0.f);
+    };
+    addChip(fmt::format("{} ({})", ill::T("Favoris", "Favorites"), user->favorites().size()),
+        s_state.personalList < 0 ? kAccent : kPanel, [select] { select(-1); });
+    auto const& lists = user->lists();
+    for (size_t i = 0; i < lists.size(); i++) {
+        int index = static_cast<int>(i);
+        addChip(fmt::format("{} ({})", lists[i].name, lists[i].levels.size()),
+            s_state.personalList == index ? kAccent : kPanel, [select, index] { select(index); });
+    }
+    addChip(ill::T("+ Gerer", "+ Manage"), { 60, 74, 130 }, [this] { ill::explore::openLists(exploreContext()); });
+
+    const float bannerHeight = changes > 0 ? 28.f : 0.f;
+    const float chipsHeight = rows * (chipHeight + gap);
+    const float height = 22.f + bannerHeight + chipsHeight + 6.f;
+
+    auto root = CCNode::create();
+    root->setContentSize({ width, height });
+    root->setAnchorPoint({ 0.f, 0.f });
+
+    auto title = label(ill::T("Mes collections", "My collections"), "goldFont.fnt", 0.48f);
+    title->setAnchorPoint({ 0.f, 0.5f });
+    title->setPosition({ 8.f, height - 11.f });
+    root->addChild(title);
+
+    if (changes > 0) {
+        auto text = fmt::format(fmt::runtime(ill::T(
+            "{} nouveaute{} sur tes niveaux suivis  >",
+            "{} update{} on your tracked levels  >")), changes, changes > 1 ? "s" : "");
+        auto lbl = label(text, "bigFont.fnt", 0.32f, width - 40.f);
+        CCSize size { width - 12.f, 22.f };
+        auto node = CCNode::create();
+        node->setContentSize(size);
+        node->setAnchorPoint({ 0.5f, 0.5f });
+        auto bg = panel(size, { 196, 140, 30 }, 240);
+        bg->setPosition(size / 2.f);
+        node->addChild(bg);
+        lbl->setPosition({ size.width / 2.f, size.height / 2.f + 0.5f });
+        node->addChild(lbl);
+        auto button = Button::createWithNode(node, [this](Button*) {
+            ill::explore::openWhatsNew(exploreContext());
+            // La fenetre valide les nouveautes a l'ouverture : le bandeau part.
+            this->scheduleOnce(schedule_selector(ImpossibleLevelsLayer::onDeferredRefresh), 0.f);
+        });
+        button->setScaleMultiplier(1.03f);
+        button->setSwallowTouches(false);
+        button->setDragCancelDistance(10.f);
+        button->setPosition({ width / 2.f, height - 22.f - bannerHeight / 2.f });
+        root->addChild(button);
+        popIn(button, 0.05f);
+    }
+
+    const float chipsTop = height - 22.f - bannerHeight;
+    for (auto const& chip : placed) {
+        chip.node->setPosition({ 8.f + chip.x, chipsTop - chipHeight / 2.f - chip.row * (chipHeight + gap) });
+        root->addChild(chip.node);
+    }
     return root;
 }
 
@@ -548,6 +686,11 @@ void ImpossibleLevelsLayer::updateChrome() {
     m_filterBadge->setString(std::to_string(active).c_str());
     m_filterBadge->setVisible(active > 0);
     m_filterBadgeBg->setVisible(active > 0);
+    if (m_exploreDot) {
+        auto const& daily = ill::refreshDaily();
+        bool dailyPending = !daily.done && ill::dailyLevel() != nullptr;
+        m_exploreDot->setVisible(dailyPending || !ill::trackedChanges().empty());
+    }
 
     bool hasData = !ill::ImpossibleLevelsAPI::get()->cached().empty();
     bool empty = m_results.empty();
@@ -563,6 +706,9 @@ void ImpossibleLevelsLayer::updateChrome() {
         status = fmt::format("Chargement impossible\n{}", m_error);
     } else if (narrowed) {
         status = "Aucun niveau ne correspond\na ta recherche ou a tes filtres";
+    } else if (s_state.category == ListCategory::Favorites && s_state.personalList >= 0) {
+        status = ill::T("Cette liste est vide\nAjoute des niveaux depuis leur fiche",
+            "This list is empty\nAdd levels from their details page");
     } else if (s_state.category == ListCategory::Favorites) {
         status = "Aucun favori pour l'instant\nTouche l'etoile d'un niveau pour l'ajouter";
     } else if (s_state.category == ListCategory::Progress) {
@@ -580,6 +726,7 @@ void ImpossibleLevelsLayer::setCategory(ListCategory category) {
     }
     s_state.category = category;
     s_state.page = 0;
+    m_animateRows = true;
     refresh(false);
 }
 
@@ -588,6 +735,7 @@ void ImpossibleLevelsLayer::setPage(int page) {
     page = std::clamp(page, 0, m_pageCount - 1);
     if (page == s_state.page) return;
     s_state.page = page;
+    m_animateRows = true;
     buildPage(false);
     updateChrome();
 }
@@ -643,6 +791,44 @@ LevelDetailsPopup::Callbacks ImpossibleLevelsLayer::popupCallbacks() {
     };
 }
 
+ill::explore::Context ImpossibleLevelsLayer::exploreContext() {
+    WeakRef<ImpossibleLevelsLayer> self = this;
+    return {
+        popupCallbacks(),
+        [self](int index) {
+            if (auto layer = self.lock()) layer->showPersonalList(index);
+        },
+        [self] {
+            auto layer = self.lock();
+            if (!layer) return;
+            // Une liste a pu etre creee, videe ou supprimee.
+            if (s_state.category == ListCategory::Favorites) {
+                layer->scheduleOnce(schedule_selector(ImpossibleLevelsLayer::onDeferredRefresh), 0.f);
+            } else {
+                layer->updateChrome();
+            }
+        },
+    };
+}
+
+void ImpossibleLevelsLayer::openExplore() {
+    m_searchInput->unfocus();
+    ill::explore::openHub(exploreContext());
+}
+
+void ImpossibleLevelsLayer::showPersonalList(int index) {
+    s_state.personalList = index;
+    s_state.category = ListCategory::Favorites;
+    s_state.page = 0;
+    m_animateRows = true;
+    if (!s_state.search.empty()) {
+        // setSearch reconstruit deja la page.
+        setSearch("");
+        return;
+    }
+    refresh(false);
+}
+
 void ImpossibleLevelsLayer::openFilters() {
     m_searchInput->unfocus();
     FilterPopup::create(s_state.filters,
@@ -653,7 +839,7 @@ void ImpossibleLevelsLayer::openFilters() {
         },
         [](ill::Filters const& filters) {
             return ill::ImpossibleLevelsAPI::get()->filter(
-                s_state.category, s_state.search, filters, ill::SortMode::Rank).size();
+                s_state.category, s_state.search, filters, ill::SortMode::Rank, s_state.personalList).size();
         })->show();
 }
 

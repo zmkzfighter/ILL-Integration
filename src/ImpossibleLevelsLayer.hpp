@@ -5,6 +5,7 @@
 #include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <array>
+#include "Explore.hpp"
 #include "ImpossibleLevelsAPI.hpp"
 #include "LevelDetailsPopup.hpp"
 
@@ -19,6 +20,7 @@ protected:
         std::string search;
         int page = 0;
         float scroll = 0.f;
+        int personalList = -1;   // liste perso affichee dans l'onglet Favoris
     };
     static ViewState s_state;
     static bool s_stateLoaded;
@@ -41,6 +43,8 @@ protected:
     cocos2d::CCLabelBMFont* m_sortLabel = nullptr;
     cocos2d::CCLabelBMFont* m_filterBadge = nullptr;
     cocos2d::CCNode* m_filterBadgeBg = nullptr;
+    cocos2d::CCNode* m_exploreDot = nullptr;
+    bool m_animateRows = false;
     CCMenuItemSpriteExtra* m_prevBtn = nullptr;
     CCMenuItemSpriteExtra* m_nextBtn = nullptr;
     CCMenuItemSpriteExtra* m_clearSearchBtn = nullptr;
@@ -76,6 +80,7 @@ protected:
     void buildPage(bool keepScroll);
     cocos2d::CCNode* createFeatured(float width, bool sectionTitle);
     cocos2d::CCNode* createTierHeader(ill::Tier const& tier, float width);
+    cocos2d::CCNode* createCollections(float width);
     bool showsTiers() const;
     void updateChrome();
     void updateProgressLabel();
@@ -89,6 +94,9 @@ protected:
     void openDetails(ill::LevelPtr const& level);
     void openCommunity();
     void openTiers();
+    void openExplore();
+    void showPersonalList(int index);
+    ill::explore::Context exploreContext();
     LevelDetailsPopup::Callbacks popupCallbacks();
     void announceNewLevels(bool forced);
     void onFavoriteChanged();

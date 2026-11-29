@@ -217,7 +217,8 @@ namespace ill {
             ListCategory category,
             std::string const& searchQuery,
             Filters const& filters,
-            SortMode sort
+            SortMode sort,
+            int personalList = -1   // onglet Favoris : liste perso au lieu des favoris
         ) const;
 
         LevelList const& cached() const { return m_levels; }

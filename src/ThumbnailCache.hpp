@@ -51,6 +51,14 @@ namespace ill {
 
         // Abandonne les demandes pas encore parties (changement de page).
         void dropQueued();
+
+        // --- Copie sur le disque (reglage "thumbnail-disk-cache")
+
+        // Telecharge sur le disque les vignettes absentes, sans les garder en
+        // memoire. `progress` est appele sur le thread principal.
+        void prefetch(std::vector<int> levelIDs, std::function<void(size_t done, size_t total)> progress);
+        void clearDisk(std::function<void()> done);
+        void diskUsage(std::function<void(size_t files, uint64_t bytes)> callback);
     };
 
 }

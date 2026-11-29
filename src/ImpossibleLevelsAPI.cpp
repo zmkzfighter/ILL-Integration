@@ -708,7 +708,8 @@ namespace ill {
         ListCategory category,
         std::string const& searchQuery,
         Filters const& filters,
-        SortMode sort
+        SortMode sort,
+        int personalList
     ) const {
         auto* user = UserData::get();
         SearchQuery query(searchQuery);
@@ -742,7 +743,12 @@ namespace ill {
             if (!query.matches(lvl)) continue;
 
             // En dernier : ces tests interrogent la sauvegarde du jeu.
-            if (category == ListCategory::Favorites && !user->isFavorite(lvl.listId)) continue;
+            if (category == ListCategory::Favorites) {
+                bool kept = personalList >= 0
+                    ? user->inList(static_cast<size_t>(personalList), lvl.listId)
+                    : user->isFavorite(lvl.listId);
+                if (!kept) continue;
+            }
             if (category == ListCategory::Progress && !user->progress(lvl.levelID).started()) continue;
             if (filters.hideCompleted && user->progress(lvl.levelID).completed) continue;
 

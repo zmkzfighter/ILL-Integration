@@ -193,6 +193,40 @@ namespace ill::ui {
         return node;
     }
 
+    CCMenuItemSpriteExtra* textButton(std::string const& text, CCSize const& size, ccColor3B color,
+        std::function<void()> action, float scale) {
+        auto node = CCNode::create();
+        node->setContentSize(size);
+        node->setAnchorPoint({ 0.5f, 0.5f });
+        auto bg = panel(size, color, 235);
+        bg->setPosition(size / 2.f);
+        node->addChild(bg);
+        auto lbl = label(text, "bigFont.fnt", scale, size.width - 10.f);
+        lbl->setColor(textOn(color));
+        lbl->setPosition({ size.width / 2.f, size.height / 2.f + 0.5f });
+        node->addChild(lbl);
+        return CCMenuItemExt::createSpriteExtra(node, [action = std::move(action)](auto*) {
+            if (action) action();
+        });
+    }
+
+    CCSprite* frameSprite(char const* frame, float size) {
+        if (!CCSpriteFrameCache::get()->spriteFrameByName(frame)) return nullptr;
+        auto spr = CCSprite::createWithSpriteFrameName(frame);
+        if (spr) limitNodeSize(spr, { size, size }, 4.f, 0.05f);
+        return spr;
+    }
+
+    ScrollLayer* addScrollList(CCNode* parent, float centerX, float width, float bottom, float top) {
+        auto bg = panel({ width + 8.f, top - bottom + 8.f }, kPanel, 170);
+        bg->setPosition({ centerX, (top + bottom) / 2.f });
+        parent->addChild(bg);
+        auto list = ScrollLayer::create({ width, top - bottom });
+        list->setPosition({ centerX, (top + bottom) / 2.f });
+        parent->addChild(list, 1);
+        return list;
+    }
+
     namespace {
         std::mt19937& effectRng() {
             static std::mt19937 s_rng { std::random_device {}() };

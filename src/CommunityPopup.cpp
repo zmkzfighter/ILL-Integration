@@ -162,7 +162,10 @@ void CommunityPopup::showLeaderboard() {
             add(entry, !me.empty() && entry.nameLower == me);
         }
         if (rows.empty()) fillListMessage(self->m_list, "Aucun joueur trouve");
-        else fillList(self->m_list, rows);
+        else {
+            fillList(self->m_list, rows);
+            animateRows(self->m_list);
+        }
     });
 }
 
@@ -171,7 +174,10 @@ void CommunityPopup::showRecords() {
     std::vector<CCNode*> rows;
     for (auto const& item : records) rows.push_back(recordRow(item, true, m_callbacks));
     if (rows.empty()) fillListMessage(m_list, "Aucun record connu\nActualise la liste");
-    else fillList(m_list, rows);
+    else {
+        fillList(m_list, rows);
+        animateRows(m_list);
+    }
 }
 
 void CommunityPopup::showFormerTops() {
@@ -198,7 +204,10 @@ void CommunityPopup::showFormerTops() {
             rows.push_back(listRow({ kListWidth, 32.f }, spec, std::move(open)));
         }
         if (rows.empty()) fillListMessage(self->m_list, "Aucune donnee");
-        else fillList(self->m_list, rows);
+        else {
+            fillList(self->m_list, rows);
+            animateRows(self->m_list);
+        }
     });
 }
 
@@ -243,7 +252,10 @@ bool PlayerPopup::init(std::string const& player, LevelDetailsPopup::Callbacks c
         rows.push_back(recordRow(item, false, callbacks));
     }
     if (rows.empty()) fillListMessage(list, "Aucun record connu pour ce joueur");
-    else fillList(list, rows);
+    else {
+        fillList(list, rows);
+        animateRows(list);
+    }
     return true;
 }
 
@@ -293,6 +305,9 @@ bool TierPopup::init(SelectCallback select) {
         rows.push_back(row);
     }
     if (rows.empty()) fillListMessage(list, "Paliers pas encore charges\nActualise la liste");
-    else fillList(list, rows);
+    else {
+        fillList(list, rows);
+        animateRows(list);
+    }
     return true;
 }

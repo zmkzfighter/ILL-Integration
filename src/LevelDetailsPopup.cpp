@@ -1,5 +1,8 @@
 #include "LevelDetailsPopup.hpp"
 #include "CommunityPopup.hpp"
+#include "Explore.hpp"
+#include "Insights.hpp"
+#include "Lang.hpp"
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
 #include <Geode/utils/web.hpp>
@@ -78,11 +81,38 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         m_star->setPosition({ 15.f, 15.f });
         starHolder->addChild(m_star);
     }
-    place(CCMenuItemExt::createSpriteExtra(starHolder, [this](auto*) {
+    const float starScale = m_star ? m_star->getScale() : 1.f;
+    place(CCMenuItemExt::createSpriteExtra(starHolder, [this, starHolder, starScale](auto*) {
         ill::UserData::get()->toggleFavorite(level()->listId);
         refresh();
+        if (m_star && ill::UserData::get()->isFavorite(level()->listId)) {
+            bounce(m_star, starScale, 1.45f);
+            burst(starHolder, { 15.f, 15.f }, kYellow, 8, 26.f, 0.3f);
+            playSound("gold01.ogg");
+        }
         if (m_callbacks.favorite) m_callbacks.favorite(level());
     }), kWidth - 24.f, kHeight - 22.f);
+
+    // Au-dessus de la vignette, qui est dans m_content.
+    m_mainLayer->reorderChild(m_buttonMenu, 2);
+    WeakRef<LevelDetailsPopup> weak = this;
+    auto lists = textButton(ill::T("+ Listes", "+ Lists"), { 52.f, 16.f }, kPanel, [this, weak] {
+        ill::explore::openListsFor(level(), [weak] {
+            auto self = weak.lock();
+            if (!self) return;
+            self->refresh();
+            if (self->m_callbacks.favorite) self->m_callbacks.favorite(self->level());
+        });
+    }, 0.26f);
+    lists->setID("lists-button"_spr);
+    place(lists, 20.f + 4.f + 26.f, 223.5f - 4.f - 8.f);
+    auto share = textButton(ill::T("Partager", "Share"), { 52.f, 16.f }, kPanel, [this] {
+        clipboard::write(ill::shareText(*level()));
+        Notification::create(ill::T("Resume copie : colle-le sur Discord !", "Summary copied: paste it on Discord!"),
+            NotificationIcon::Success)->show();
+    }, 0.26f);
+    share->setID("share-button"_spr);
+    place(share, 200.f - 4.f - 26.f, 223.5f - 4.f - 8.f);
 
     if (auto song = CCSprite::createWithSpriteFrameName("GJ_musicIcon_001.png")) {
         limitNodeSize(song, { 20.f, 20.f }, 2.f, 0.05f);
@@ -147,6 +177,8 @@ void LevelDetailsPopup::move(int delta) {
     if (next < 0 || next >= static_cast<int>(m_levels.size())) return;
     m_index = static_cast<size_t>(next);
     refresh();
+    // La fiche suivante arrive du cote de la fleche touchee.
+    slideIn(m_content, 0.f, 22.f * static_cast<float>(delta));
 }
 
 void LevelDetailsPopup::refresh() {
@@ -172,6 +204,18 @@ void LevelDetailsPopup::refresh() {
     thumb->setPosition({ 110.f, 173.f });
     thumb->load(true);
     m_content->addChild(thumb);
+
+    // Note perso en bandeau au bas de la vignette.
+    auto const& note = ill::UserData::get()->note(lvl.listId);
+    if (!note.empty()) {
+        auto strip = CCLayerColor::create({ 0, 0, 0, 170 }, thumbSize.width, 15.f);
+        strip->setPosition({ 20.f, 122.5f });
+        m_content->addChild(strip);
+        auto text = label(note, "chatFont.fnt", 0.5f, thumbSize.width - 10.f);
+        text->setColor(kYellow);
+        text->setPosition({ 110.f, 130.f });
+        m_content->addChild(text);
+    }
 
     auto bar = progressBar({ thumbSize.width, 8.f }, progress.percent, progress.completed ? kGreen : kAccent);
     bar->setPosition({ 20.f, 105.f });
@@ -307,7 +351,10 @@ void LevelDetailsPopup::buildRecords() {
         }
     }
     if (rows.empty()) fillListMessage(m_list, "Aucun record valide\nLa place est libre !");
-    else fillList(m_list, rows);
+    else {
+        fillList(m_list, rows);
+        animateRows(m_list);
+    }
 }
 
 void LevelDetailsPopup::buildHistory() {
@@ -332,7 +379,10 @@ void LevelDetailsPopup::buildHistory() {
             rows.push_back(listRow({ 164.f, 28.f }, spec, nullptr));
         }
         if (rows.empty()) fillListMessage(self->m_list, "Aucun changement de rang");
-        else fillList(self->m_list, rows);
+        else {
+            fillList(self->m_list, rows);
+            animateRows(self->m_list);
+        }
     });
 }
 
