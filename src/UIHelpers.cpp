@@ -1,7 +1,10 @@
 #include "UIHelpers.hpp"
 #include "ThumbnailCache.hpp"
+#include <Geode/binding/FMODAudioEngine.hpp>
 #include <Geode/ui/Button.hpp>
 #include <algorithm>
+#include <cmath>
+#include <random>
 
 using namespace geode::prelude;
 using cocos2d::extension::CCScale9Sprite;
@@ -165,16 +168,123 @@ namespace ill::ui {
         star->setOpacity(favorite ? 255 : 200);
     }
 
-    CCNode* progressBar(CCSize const& size, int percent, ccColor3B color) {
+    CCNode* progressBar(CCSize const& size, int percent, ccColor3B color, bool animate, float delay) {
         auto node = CCNode::create();
         node->setContentSize(size);
 
         node->addChild(CCLayerColor::create({ 0, 0, 0, 190 }, size.width, size.height));
         float fill = size.width * std::clamp(percent, 0, 100) / 100.f;
         if (fill > 0.f) {
-            node->addChild(CCLayerColor::create({ color.r, color.g, color.b, 255 }, fill, size.height));
+            auto bar = CCLayerColor::create({ color.r, color.g, color.b, 255 }, fill, size.height);
+            node->addChild(bar);
+            if (animate) {
+                // CCLayerColor ignore son point d'ancrage pour l'echelle : on
+                // part de x = 0 en le replacant.
+                bar->ignoreAnchorPointForPosition(false);
+                bar->setAnchorPoint({ 0.f, 0.f });
+                bar->setPosition({ 0.f, 0.f });
+                bar->setScaleX(0.f);
+                bar->runAction(CCSequence::create(
+                    CCDelayTime::create(delay),
+                    CCEaseExponentialOut::create(CCScaleTo::create(0.6f, 1.f, 1.f)),
+                    nullptr));
+            }
         }
         return node;
+    }
+
+    namespace {
+        std::mt19937& effectRng() {
+            static std::mt19937 s_rng { std::random_device {}() };
+            return s_rng;
+        }
+
+        float random01() {
+            return std::uniform_real_distribution<float>(0.f, 1.f)(effectRng());
+        }
+
+        constexpr int kBounceTag = 0x111b;
+    }
+
+    void popIn(CCNode* node, float delay) {
+        float target = node->getScale();
+        node->setScale(0.f);
+        node->runAction(CCSequence::create(
+            CCDelayTime::create(delay),
+            CCEaseBackOut::create(CCScaleTo::create(0.32f, target)),
+            nullptr));
+    }
+
+    void slideIn(CCNode* node, float delay, float distance) {
+        auto pos = node->getPosition();
+        node->setPosition(pos + CCPoint { distance, 0.f });
+        node->runAction(CCSequence::create(
+            CCDelayTime::create(delay),
+            CCEaseExponentialOut::create(CCMoveTo::create(0.38f, pos)),
+            nullptr));
+    }
+
+    void bounce(CCNode* node, float baseScale, float peak) {
+        node->stopActionByTag(kBounceTag);
+        auto action = CCSequence::create(
+            CCEaseOut::create(CCScaleTo::create(0.08f, baseScale * peak), 2.f),
+            CCEaseBounceOut::create(CCScaleTo::create(0.35f, baseScale)),
+            nullptr);
+        action->setTag(kBounceTag);
+        node->runAction(action);
+    }
+
+    void countUp(CCLabelBMFont* lbl, double from, double to, std::function<std::string(double)> format, float duration, float delay) {
+        constexpr int kSteps = 24;
+        lbl->setString(format(from).c_str());
+        auto actions = CCArray::create();
+        actions->addObject(CCDelayTime::create(delay));
+        for (int i = 1; i <= kSteps; i++) {
+            double t = static_cast<double>(i) / kSteps;
+            double value = from + (to - from) * (1.0 - std::pow(1.0 - t, 3.0));
+            actions->addObject(CCDelayTime::create(duration / kSteps));
+            actions->addObject(CallFuncExt::create([lbl, value, format] { lbl->setString(format(value).c_str()); }));
+        }
+        lbl->runAction(CCSequence::create(actions));
+    }
+
+    void burst(CCNode* parent, CCPoint pos, ccColor3B color, int count, float radius, float scale) {
+        constexpr float kPi = 3.14159265f;
+        for (int i = 0; i < count; i++) {
+            auto star = CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png");
+            if (!star) return;
+            float angle = (static_cast<float>(i) + random01() * 0.7f) * 2.f * kPi / static_cast<float>(count);
+            float dist = radius * (0.55f + 0.6f * random01());
+            float time = 0.45f + 0.3f * random01();
+
+            star->setPosition(pos);
+            star->setColor(color);
+            star->setScale(scale * (0.6f + 0.6f * random01()));
+            star->setBlendFunc({ GL_SRC_ALPHA, GL_ONE });
+            parent->addChild(star, 100);
+            star->runAction(CCSequence::create(
+                CCSpawn::create(
+                    CCEaseExponentialOut::create(CCMoveBy::create(time, { std::cos(angle) * dist, std::sin(angle) * dist })),
+                    CCRotateBy::create(time, (random01() - 0.5f) * 360.f),
+                    CCSequence::create(CCDelayTime::create(time * 0.45f), CCFadeOut::create(time * 0.55f), nullptr),
+                    nullptr),
+                CCRemoveSelf::create(),
+                nullptr));
+        }
+    }
+
+    void playSound(char const* file) {
+        if (!Mod::get()->getSettingValue<bool>("sounds")) return;
+        FMODAudioEngine::sharedEngine()->playEffect(file);
+    }
+
+    void animateRows(ScrollLayer* list, size_t maxRows) {
+        size_t index = 0;
+        for (auto* node : CCArrayExt<CCNode*>(list->m_contentLayer->getChildren())) {
+            if (index >= maxRows) break;
+            slideIn(node, 0.025f * static_cast<float>(index));
+            index++;
+        }
     }
 
     Thumbnail* Thumbnail::create(int levelID, CCSize const& size) {
