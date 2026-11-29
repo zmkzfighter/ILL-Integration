@@ -20,9 +20,9 @@ namespace ill::ui {
     CCScale9Sprite* panel(CCSize const& size, ccColor3B color, GLubyte opacity) {
         // Les coins suivent l'echelle : on la reduit pour les petits
         // panneaux, sinon ils se chevauchent.
-        bool small = std::min(size.width, size.height) < 30.f;
-        float scale = small ? std::min(0.5f, size.height / 34.f) : 0.3f;
-        auto spr = CCScale9Sprite::create(small ? "square02b_small.png" : "square02b_001.png");
+        bool tiny = std::min(size.width, size.height) < 30.f;
+        float scale = tiny ? std::min(0.5f, size.height / 34.f) : 0.3f;
+        auto spr = CCScale9Sprite::create(tiny ? "square02b_small.png" : "square02b_001.png");
         spr->setScale(scale);
         spr->setContentSize({ size.width / scale, size.height / scale });
         spr->setColor(color);
