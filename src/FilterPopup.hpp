@@ -17,6 +17,7 @@ public:
 protected:
     struct Chip {
         cocos2d::extension::CCScale9Sprite* background;
+        cocos2d::CCLabelBMFont* text;
         std::function<bool()> active;
     };
 
@@ -26,6 +27,7 @@ protected:
     geode::TextInput* m_minInput = nullptr;
     geode::TextInput* m_maxInput = nullptr;
     cocos2d::CCLabelBMFont* m_countLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_tagLabel = nullptr;
     std::vector<Chip> m_chips;
 
     bool init(ill::Filters const& filters, ApplyCallback apply, CountCallback count);
@@ -36,6 +38,17 @@ protected:
 
 public:
     static FilterPopup* create(ill::Filters const& filters, ApplyCallback apply, CountCallback count);
+};
+
+// Choix de plusieurs tags ; chacun affiche son nombre de niveaux.
+class TagPopup : public geode::Popup {
+protected:
+    std::vector<int> m_selected;
+
+    bool init(std::vector<int> selected, std::function<void(std::vector<int> const&)> callback);
+
+public:
+    static TagPopup* create(std::vector<int> selected, std::function<void(std::vector<int> const&)> callback);
 };
 
 // Choix direct du tri, sans faire defiler les modes un par un.

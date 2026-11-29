@@ -147,6 +147,8 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
     if (completed)                pills.push_back({ "Reussi", { 46, 150, 80 }, ccWHITE });
     else if (percent > 0)         pills.push_back({ fmt::format("{}%", percent), { 40, 96, 190 }, ccWHITE });
     if (!m_level->cleared && !completed) pills.push_back({ "Jamais battu", { 150, 40, 56 }, { 255, 224, 224 } });
+    if (!m_level->cleared && m_level->recordPercent > 0.0)
+        pills.push_back({ fmt::format("Record {}", ill::formatPercent(m_level->recordPercent)), { 98, 66, 160 }, ccWHITE });
     if (auto added = m_level->addedString(); !added.empty())
         pills.push_back({ added, { 196, 140, 30 }, ccWHITE });
     if (auto len = m_level->lengthString(); !len.empty())

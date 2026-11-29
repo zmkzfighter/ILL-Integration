@@ -6,6 +6,7 @@
 #include <Geode/ui/TextInput.hpp>
 #include <array>
 #include "ImpossibleLevelsAPI.hpp"
+#include "LevelDetailsPopup.hpp"
 
 class ImpossibleLevelsLayer : public cocos2d::CCLayer, public LevelManagerDelegate {
 protected:
@@ -54,6 +55,7 @@ protected:
 
     int m_pendingLoadLevelID = 0;
     long long m_pendingSince = 0;
+    std::string m_pendingKey;
     geode::Ref<geode::Notification> m_loadingToast;
 
     bool init() override;
@@ -72,7 +74,9 @@ protected:
     void reloadData(bool forceNetwork);
     void refresh(bool keepScroll);
     void buildPage(bool keepScroll);
-    cocos2d::CCNode* createFeatured(float width);
+    cocos2d::CCNode* createFeatured(float width, bool sectionTitle);
+    cocos2d::CCNode* createTierHeader(ill::Tier const& tier, float width);
+    bool showsTiers() const;
     void updateChrome();
     void updateProgressLabel();
 
@@ -83,6 +87,10 @@ protected:
     void openFilters();
     void openRandom();
     void openDetails(ill::LevelPtr const& level);
+    void openCommunity();
+    void openTiers();
+    LevelDetailsPopup::Callbacks popupCallbacks();
+    void announceNewLevels(bool forced);
     void onFavoriteChanged();
     void onSearchDebounced(float);
     void onDeferredRefresh(float);
@@ -100,4 +108,9 @@ protected:
 public:
     static ImpossibleLevelsLayer* create();
     static cocos2d::CCScene* scene();
+
+    // Ouvre l'ecran depuis n'importe quel menu. `search` vide garde la vue
+    // precedente.
+    static void open(std::string const& search = "");
+    static LevelDetailsPopup::Callbacks externalCallbacks();
 };

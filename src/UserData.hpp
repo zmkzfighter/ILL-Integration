@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 #include <unordered_set>
 
 namespace ill {
@@ -29,6 +30,10 @@ namespace ill {
         bool toggleFavorite(int listId);   // renvoie le nouvel etat
 
         Progress progress(int levelID) const;
+
+        // Nom cherche dans le classement, en minuscules : reglage du mod,
+        // sinon compte Geometry Dash. Vide si aucun.
+        std::string playerName() const;
     };
 
 }

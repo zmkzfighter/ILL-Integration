@@ -88,14 +88,44 @@ namespace ill {
             return 0;
         }
 
-        struct ParsedList {
-            LevelList levels;
-            std::string error;
-            long long timestamp = 0;
-        };
+        ccColor3B parseColor(std::string const& hex) {
+            unsigned int r = 255, g = 255, b = 255;
+            sscanf(hex.c_str(), "#%02x%02x%02x", &r, &g, &b);
+            return { static_cast<GLubyte>(r), static_cast<GLubyte>(g), static_cast<GLubyte>(b) };
+        }
 
-        ParsedList parseList(std::string const& body) {
-            ParsedList out;
+        std::vector<Tag> parseTags(matjson::Value const& array) {
+            std::vector<Tag> out;
+            for (auto const& entry : array) {
+                Tag tag;
+                tag.id          = static_cast<int>(tryKeysNum(entry, {"id"}, 0));
+                tag.name        = tryKeysStr(entry, {"name"}, "");
+                tag.description = tryKeysStr(entry, {"description"}, "");
+                if (tag.id > 0 && !tag.name.empty()) out.push_back(std::move(tag));
+            }
+            return out;
+        }
+
+        // Les bornes de type "level" sont deja resolues en rangs par l'API.
+        std::vector<Tier> parseTiers(matjson::Value const& array) {
+            std::vector<Tier> out;
+            for (auto const& entry : array) {
+                if (!tryKeysBool(entry, {"visible"}, true)) continue;
+                Tier tier;
+                tier.name      = tryKeysStr(entry, {"name"}, "");
+                tier.firstRank = static_cast<int>(tryKeysNum(entry, {"startValue"}, 0));
+                tier.lastRank  = static_cast<int>(tryKeysNum(entry, {"endValue"}, 0));
+                tier.color     = parseColor(tryKeysStr(entry, {"color1"}, ""));
+                if (!tier.name.empty() && tier.firstRank > 0 && tier.lastRank >= tier.firstRank) {
+                    out.push_back(std::move(tier));
+                }
+            }
+            std::sort(out.begin(), out.end(), [](auto const& a, auto const& b) { return a.firstRank < b.firstRank; });
+            return out;
+        }
+
+        ListData parseList(std::string const& body) {
+            ListData out;
 
             auto jsonRes = matjson::parse(body);
             if (!jsonRes) {
@@ -120,6 +150,11 @@ namespace ill {
                 return out;
             }
 
+            if (root.isObject()) {
+                if (root.contains("tags")  && root["tags"].isArray())  out.tags  = parseTags(root["tags"]);
+                if (root.contains("tiers") && root["tiers"].isArray()) out.tiers = parseTiers(root["tiers"]);
+            }
+
             out.levels.reserve(arrPtr->size());
             for (auto const& entry : *arrPtr) {
                 auto lvl = ImpossibleLevel::fromJson(entry);
@@ -139,10 +174,39 @@ namespace ill {
             return out;
         }
 
-        // La reponse fait ~1,9 Mo : lecture et parsing restent hors du thread
-        // principal. Parametres par valeur, la coroutine survit a l'appelant.
-        arc::Future<ParsedList> readCacheTask(asp::fs::Path path) {
-            ParsedList out;
+        struct Body {
+            std::string text;
+            std::string error;
+        };
+
+        arc::Future<Body> getBody(std::string url, uint64_t seconds) {
+            Body out;
+            auto req = web::WebRequest();
+            req.userAgent("ImpossibleLevelsGeodeMod/1.1");
+            req.acceptEncoding("gzip, deflate");
+            // Sans limite, une connexion figee bloquerait la liste jusqu'au
+            // redemarrage du jeu.
+            req.timeout(asp::Duration::fromSecs(seconds));
+            auto res = co_await req.get(url);
+            if (res.ok()) {
+                out.text = res.string().unwrapOr("");
+            } else {
+                out.error = res.code() > 0
+                    ? fmt::format("Erreur HTTP {}", res.code())
+                    : std::string("Pas de connexion au serveur");
+            }
+            co_return out;
+        }
+
+        std::string arrayOrEmpty(std::string const& text) {
+            auto json = matjson::parse(text);
+            return json.isOk() && json.unwrap().isArray() ? text : "[]";
+        }
+
+        // Lecture et decodage (~3 Mo) restent hors du thread principal.
+        // Parametres par valeur, la coroutine survit a l'appelant.
+        arc::Future<ListData> readCacheTask(asp::fs::Path path) {
+            ListData out;
             auto body = file::readString(path);
             if (!body) {
                 out.error = "Pas de cache";
@@ -152,20 +216,22 @@ namespace ill {
             co_return out;
         }
 
-        arc::Future<ParsedList> downloadTask(std::string url, asp::fs::Path path) {
-            ParsedList out;
-            auto req = web::WebRequest();
-            req.userAgent("ImpossibleLevelsGeodeMod/1.1");
-            auto res = co_await req.get(url);
-
-            if (!res.ok()) {
-                out.error = res.code() > 0
-                    ? fmt::format("Erreur HTTP {}", res.code())
-                    : std::string("Pas de connexion au serveur");
+        arc::Future<ListData> downloadTask(std::string base, asp::fs::Path path) {
+            ListData out;
+            // La route detaillee ajoute records, tags et points a la liste ;
+            // sans elle, la liste simple suffit a faire tourner le mod.
+            auto levels = co_await getBody(base + "/levels/details?showHidden=false", 45);
+            if (!levels.error.empty()) levels = co_await getBody(base + "/levels", 45);
+            if (!levels.error.empty()) {
+                out.error = levels.error;
                 co_return out;
             }
+            auto tags  = co_await getBody(base + "/tags", 15);
+            auto tiers = co_await getBody(base + "/tiers", 15);
 
-            auto body = res.string().unwrapOr("");
+            std::string body = "{\"levels\":" + levels.text
+                + ",\"tags\":" + arrayOrEmpty(tags.text)
+                + ",\"tiers\":" + arrayOrEmpty(tiers.text) + "}";
             out = parseList(body);
             if (out.error.empty()) {
                 out.timestamp = static_cast<long long>(std::time(nullptr));
@@ -174,6 +240,28 @@ namespace ill {
                 }
             }
             co_return out;
+        }
+
+        std::string apiUrl(std::string const& route) {
+            return Mod::get()->getSettingValue<std::string>("api-base-url") + route;
+        }
+
+        // Petites reponses, decodees sur le thread principal.
+        template <class T>
+        void fetchArray(
+            std::string const& route,
+            std::function<T(matjson::Value const&)> parse,
+            std::function<void(std::vector<T>, std::string const&)> done
+        ) {
+            async::spawn(getBody(apiUrl(route), 20), [parse = std::move(parse), done = std::move(done)](Body body) {
+                std::vector<T> out;
+                if (!body.error.empty()) return done(std::move(out), body.error);
+                auto json = matjson::parse(body.text);
+                if (!json || !json.unwrap().isArray()) return done(std::move(out), "Reponse invalide");
+                auto array = std::move(json).unwrap();
+                for (auto const& entry : array) out.push_back(parse(entry));
+                done(std::move(out), "");
+            });
         }
 
         asp::fs::Path cachePath() {
@@ -190,8 +278,10 @@ namespace ill {
         geode::utils::web::openLinkInBrowser("https://impossiblelevels.com" + path);
     }
 
-    ImpossibleLevel ImpossibleLevel::fromJson(matjson::Value const& j) {
+    ImpossibleLevel ImpossibleLevel::fromJson(matjson::Value const& entry) {
         ImpossibleLevel lvl;
+        bool detailed = entry.contains("level") && entry["level"].isObject();
+        auto const& j = detailed ? entry["level"] : entry;
 
         lvl.listId  = static_cast<int>(tryKeysNum(j, {"id"}, 0));
         lvl.rank    = static_cast<int>(tryKeysNum(j, {"rank"}, 0));
@@ -217,7 +307,59 @@ namespace ill {
         lvl.publishedTimestamp = parseDateToEpoch(j, {"datePublished"});
         lvl.addedTimestamp     = parseDateToEpoch(j, {"dateAdded"});
 
+        lvl.points  = tryKeysNum(j, {"levelPoints"}, 0.0);
+        lvl.songUrl = tryKeysStr(j, {"nongUrl"}, "");
+
+        if (entry.contains("tagIds") && entry["tagIds"].isArray()) {
+            for (auto const& id : entry["tagIds"]) {
+                if (id.isNumber()) lvl.tags.push_back(static_cast<int>(id.asInt().unwrapOr(0)));
+            }
+        }
+        if (entry.contains("records") && entry["records"].isArray()) {
+            for (auto const& r : entry["records"]) {
+                Record record;
+                record.player = tryKeysStr(r, {"player"}, "");
+                if (record.player.empty()) continue;
+                record.playerLower = lowered(record.player);
+                record.videoUrl  = tryKeysStr(r, {"videoUrl"}, "");
+                record.start     = tryKeysNum(r, {"startDistance"}, 0.0);
+                record.end       = tryKeysNum(r, {"endDistance"}, 0.0);
+                record.points    = tryKeysNum(r, {"points"}, 0.0);
+                record.fps       = tryKeysNum(r, {"physicsRate"}, 0.0);
+                record.cbs       = tryKeysBool(r, {"usedCbs"}, false);
+                record.timestamp = parseDateToEpoch(r, {"dateAchieved"});
+                record.addedTimestamp = parseDateToEpoch(r, {"createdAt"});
+                if (record.fromZero()) lvl.recordPercent = std::max(lvl.recordPercent, record.end);
+                lvl.records.push_back(std::move(record));
+            }
+            std::stable_sort(lvl.records.begin(), lvl.records.end(), [](auto const& a, auto const& b) {
+                if (a.fromZero() != b.fromZero()) return a.fromZero();
+                return a.length() > b.length();
+            });
+        }
+
         return lvl;
+    }
+
+    bool ImpossibleLevel::hasTag(int id) const {
+        return std::find(tags.begin(), tags.end(), id) != tags.end();
+    }
+
+    std::string Record::runString() const {
+        if (fromZero()) return formatPercent(end);
+        return fmt::format("{:g}-{:g}%", start, end);
+    }
+
+    std::string formatPercent(double value) {
+        return fmt::format("{:g}%", value);
+    }
+
+    std::string formatDate(long long timestamp) {
+        if (timestamp <= 0) return "";
+        std::time_t t = static_cast<std::time_t>(timestamp);
+        auto* tm = std::gmtime(&t);
+        if (!tm) return "";
+        return fmt::format("{:02d}/{:02d}/{}", tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900);
     }
 
     std::string ImpossibleLevel::lengthString() const {
@@ -241,7 +383,9 @@ namespace ill {
              + (clearState != ClearState::Any ? 1 : 0)
              + (length != LengthRange::Any ? 1 : 0)
              + (playableOnly ? 1 : 0)
-             + (hideCompleted ? 1 : 0);
+             + (hideCompleted ? 1 : 0)
+             + (records != RecordState::Any ? 1 : 0)
+             + (tags.empty() ? 0 : 1);
     }
 
     bool ImpossibleLevelsAPI::isFresh() const {
@@ -275,38 +419,179 @@ namespace ill {
         else download();
     }
 
+    void ImpossibleLevelsAPI::adopt(ListData&& data) {
+        m_levels = std::move(data.levels);
+        m_tags = std::move(data.tags);
+        m_tiers = std::move(data.tiers);
+        m_lastFetchTime = data.timestamp;
+
+        m_byGameID.clear();
+        m_byListID.clear();
+        for (auto const& lvl : m_levels) {
+            m_byListID.emplace(lvl->listId, lvl);
+            // Doublon : le mieux classe l'emporte, la liste est triee.
+            if (lvl->levelID > 0) m_byGameID.emplace(lvl->levelID, lvl);
+        }
+    }
+
+    void ImpossibleLevelsAPI::ensureCached(std::function<void()> callback) {
+        if (!m_levels.empty() || (m_diskTried && !m_isFetching)) return callback();
+        m_cacheWaiters.push_back(std::move(callback));
+        if (m_isFetching) return;
+        m_isFetching = true;
+        readDiskCache();
+    }
+
     void ImpossibleLevelsAPI::readDiskCache() {
         m_diskTried = true;
-        async::spawn(readCacheTask(cachePath()), [this](ParsedList list) {
-            if (list.error.empty()) {
-                m_levels = std::move(list.levels);
-                m_lastFetchTime = Mod::get()->getSavedValue<int64_t>("cache-time", 0);
-                if (isFresh()) {
-                    m_isFetching = false;
-                    notify({ true, false, "" });
-                    return;
-                }
-                notify({ true, true, "" });
+        async::spawn(readCacheTask(cachePath()), [this](ListData list) {
+            bool loaded = list.error.empty();
+            if (loaded) {
+                list.timestamp = Mod::get()->getSavedValue<int64_t>("cache-time", 0);
+                adopt(std::move(list));
             }
+
+            auto cacheWaiters = std::move(m_cacheWaiters);
+            m_cacheWaiters.clear();
+            for (auto& cb : cacheWaiters) cb();
+
+            if (m_waiters.empty()) {
+                m_isFetching = false;
+                return;
+            }
+            if (loaded && isFresh()) {
+                m_isFetching = false;
+                notify({ true, false, "" });
+                return;
+            }
+            if (loaded) notify({ true, true, "" });
             download();
         });
     }
 
     void ImpossibleLevelsAPI::download() {
-        auto url = Mod::get()->getSettingValue<std::string>("api-base-url") + "/levels";
-        async::spawn(downloadTask(std::move(url), cachePath()), [this](ParsedList list) {
+        async::spawn(downloadTask(apiUrl(""), cachePath()), [this](ListData list) {
             m_isFetching = false;
             if (!list.error.empty()) {
                 log::warn("[ImpossibleLevels] echec du chargement : {}", list.error);
                 notify({ false, false, list.error });
                 return;
             }
-            m_levels = std::move(list.levels);
-            m_lastFetchTime = list.timestamp;
-            Mod::get()->setSavedValue<int64_t>("cache-time", list.timestamp);
+            auto timestamp = list.timestamp;
+            adopt(std::move(list));
+            Mod::get()->setSavedValue<int64_t>("cache-time", timestamp);
             log::info("[ImpossibleLevels] {} niveaux charges", m_levels.size());
             notify({ true, false, "" });
         });
+    }
+
+    void ImpossibleLevelsAPI::fetchLeaderboard(DataCallback<LeaderboardEntry> callback) {
+        auto now = static_cast<long long>(std::time(nullptr));
+        if (!m_leaderboard.empty() && now - m_leaderboardTime < 600) return callback(m_leaderboard, "");
+
+        fetchArray<LeaderboardEntry>("/records/leaderboard?includeRecords=false",
+            [](matjson::Value const& j) {
+                LeaderboardEntry entry;
+                entry.name      = tryKeysStr(j, {"playerName"}, "Inconnu");
+                entry.nameLower = lowered(entry.name);
+                entry.points    = tryKeysNum(j, {"totalPoints"}, 0.0);
+                entry.records   = static_cast<int>(tryKeysNum(j, {"recordCount"}, 0));
+                return entry;
+            },
+            [this, now, callback](std::vector<LeaderboardEntry> data, std::string const& error) {
+                if (!error.empty()) return callback(m_leaderboard, m_leaderboard.empty() ? error : "");
+                std::stable_sort(data.begin(), data.end(), [](auto const& a, auto const& b) { return a.points > b.points; });
+                for (size_t i = 0; i < data.size(); i++) data[i].place = static_cast<int>(i) + 1;
+                m_leaderboard = std::move(data);
+                m_leaderboardTime = now;
+                callback(m_leaderboard, "");
+            });
+    }
+
+    void ImpossibleLevelsAPI::fetchRankHistory(int listId, DataCallback<RankChange> callback) {
+        if (auto it = m_history.find(listId); it != m_history.end()) return callback(it->second, "");
+
+        fetchArray<RankChange>(fmt::format("/levels/{}/rank-history?limit=50", listId),
+            [](matjson::Value const& j) {
+                RankChange change;
+                change.oldRank   = static_cast<int>(tryKeysNum(j, {"oldRank"}, 0));
+                change.newRank   = static_cast<int>(tryKeysNum(j, {"newRank"}, 0));
+                change.timestamp = parseDateToEpoch(j, {"changedAt"});
+                return change;
+            },
+            [this, listId, callback](std::vector<RankChange> data, std::string const& error) {
+                if (!error.empty()) return callback({}, error);
+                std::erase_if(data, [](auto const& change) { return change.oldRank == change.newRank; });
+                std::stable_sort(data.begin(), data.end(), [](auto const& a, auto const& b) { return a.timestamp > b.timestamp; });
+                auto& stored = m_history[listId] = std::move(data);
+                callback(stored, "");
+            });
+    }
+
+    void ImpossibleLevelsAPI::fetchFormerTops(DataCallback<FormerTop> callback) {
+        if (!m_formerTops.empty()) return callback(m_formerTops, "");
+
+        fetchArray<FormerTop>("/levels/historical-top1",
+            [](matjson::Value const& j) {
+                FormerTop top;
+                top.listId    = static_cast<int>(tryKeysNum(j, {"database_id"}, 0));
+                top.levelID   = static_cast<int>(tryKeysNum(j, {"level_id"}, 0));
+                top.name      = tryKeysStr(j, {"level_name"}, "Inconnu");
+                top.timestamp = parseDateToEpoch(j, {"date_active"});
+                return top;
+            },
+            [this, callback](std::vector<FormerTop> data, std::string const& error) {
+                if (!error.empty()) return callback({}, error);
+                std::stable_sort(data.begin(), data.end(), [](auto const& a, auto const& b) { return a.timestamp > b.timestamp; });
+                m_formerTops = std::move(data);
+                callback(m_formerTops, "");
+            });
+    }
+
+    Tag const* ImpossibleLevelsAPI::tag(int id) const {
+        for (auto const& tag : m_tags) if (tag.id == id) return &tag;
+        return nullptr;
+    }
+
+    Tier const* ImpossibleLevelsAPI::tierOf(int rank) const {
+        for (auto const& tier : m_tiers) {
+            if (rank >= tier.firstRank && rank <= tier.lastRank) return &tier;
+        }
+        return nullptr;
+    }
+
+    LevelPtr ImpossibleLevelsAPI::byGameID(int levelID) const {
+        auto it = m_byGameID.find(levelID);
+        return it != m_byGameID.end() ? it->second : nullptr;
+    }
+
+    LevelPtr ImpossibleLevelsAPI::byListID(int listId) const {
+        auto it = m_byListID.find(listId);
+        return it != m_byListID.end() ? it->second : nullptr;
+    }
+
+    std::vector<ImpossibleLevelsAPI::PlayerRecord> ImpossibleLevelsAPI::recordsOf(std::string const& player) const {
+        auto wanted = lowered(player);
+        std::vector<PlayerRecord> out;
+        for (auto const& lvl : m_levels) {
+            for (auto const& record : lvl->records) {
+                if (record.playerLower == wanted) out.push_back({ lvl, &record });
+            }
+        }
+        std::stable_sort(out.begin(), out.end(), [](auto const& a, auto const& b) { return a.record->points > b.record->points; });
+        return out;
+    }
+
+    std::vector<ImpossibleLevelsAPI::PlayerRecord> ImpossibleLevelsAPI::latestRecords(size_t count) const {
+        std::vector<PlayerRecord> out;
+        for (auto const& lvl : m_levels) {
+            for (auto const& record : lvl->records) out.push_back({ lvl, &record });
+        }
+        std::stable_sort(out.begin(), out.end(), [](auto const& a, auto const& b) {
+            return a.record->addedTimestamp > b.record->addedTimestamp;
+        });
+        if (out.size() > count) out.resize(count);
+        return out;
     }
 
     char const* sortModeName(SortMode mode) {
@@ -317,6 +602,8 @@ namespace ill {
             case SortMode::OldestFirst: return "Ajout ancien";
             case SortMode::LengthDesc:  return "Duree";
             case SortMode::RatingDesc:  return "Note";
+            case SortMode::PointsDesc:  return "Points";
+            case SortMode::RecordDesc:  return "Record";
             default:                    return "Rang";
         }
     }
@@ -326,6 +613,14 @@ namespace ill {
             case ClearState::NeverBeaten: return "Jamais battu";
             case ClearState::Beaten:      return "Deja battu";
             default:                      return "Tous";
+        }
+    }
+
+    char const* recordStateName(RecordState state) {
+        switch (state) {
+            case RecordState::With:    return "Avec record";
+            case RecordState::Without: return "Sans record";
+            default:                   return "Tous";
         }
     }
 
@@ -440,6 +735,9 @@ namespace ill {
             if (filters.clearState == ClearState::Beaten && !lvl.cleared) continue;
             if (!matchesLength(filters.length, lvl.lengthSeconds)) continue;
             if (filters.playableOnly && lvl.levelID <= 0) continue;
+            if (filters.records == RecordState::With && lvl.records.empty()) continue;
+            if (filters.records == RecordState::Without && !lvl.records.empty()) continue;
+            if (!std::all_of(filters.tags.begin(), filters.tags.end(), [&](int id) { return lvl.hasTag(id); })) continue;
             if (!query.matches(lvl)) continue;
 
             // En dernier : ces tests interrogent la sauvegarde du jeu.
@@ -470,6 +768,12 @@ namespace ill {
                 break;
             case SortMode::RatingDesc:
                 by([](auto const& a, auto const& b) { return a->rating > b->rating; });
+                break;
+            case SortMode::PointsDesc:
+                by([](auto const& a, auto const& b) { return a->points > b->points; });
+                break;
+            case SortMode::RecordDesc:
+                by([](auto const& a, auto const& b) { return a->recordPercent > b->recordPercent; });
                 break;
             default:
                 break;

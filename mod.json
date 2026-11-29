@@ -10,7 +10,7 @@
 	"id": "zmkzfighter.ill-integration",
 	"name": "ILL-Integration",
 	"developers": ["zmkzfighter"],
-	"description": "Parcours et charge directement les niveaux de l'Impossible Levels List (impossiblelevels.com) depuis le jeu, avec favoris, progression personnelle, filtres et fiches detaillees.",
+	"description": "Parcours et charge directement les niveaux de l'Impossible Levels List (impossiblelevels.com) depuis le jeu, avec records, classement, paliers, favoris, progression personnelle et filtres.",
 	"links": {
 		"source": "https://github.com/zmkzfighter/ILL-Integration"
 	},
@@ -19,6 +19,9 @@
 		"sprites": [
 			"resources/ill-logo.png"
 		]
+	},
+	"api": {
+		"include": ["include/*.hpp"]
 	},
 	"dependencies": {
 		"geode.node-ids": {
@@ -32,6 +35,25 @@
 			"description": "Change ceci uniquement si l'API d'impossiblelevels.com change d'adresse.",
 			"type": "string",
 			"default": "https://api.impossiblelevels.com/api"
+		},
+		"player-name": {
+			"name": "Nom dans le classement",
+			"description": "Ton pseudo sur impossiblelevels.com, pour te retrouver dans le classement. Vide : le nom de ton compte Geometry Dash.",
+			"type": "string",
+			"default": ""
+		},
+		"show-level-button": {
+			"name": "Rang sur la page des niveaux",
+			"description": "Ajoute un bouton avec le rang Impossible Levels List sur la page des niveaux qui y figurent.",
+			"type": "bool",
+			"default": true
+		},
+		"open-list-keybind": {
+			"name": "Ouvrir la liste",
+			"description": "Raccourci clavier pour ouvrir l'Impossible Levels List depuis n'importe quel menu.",
+			"type": "keybind",
+			"default": "Ctrl+I",
+			"category": "universal"
 		},
 		"recent-count": {
 			"name": "Taille de l'onglet Nouveautes",

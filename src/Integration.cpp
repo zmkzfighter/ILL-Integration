@@ -1,0 +1,100 @@
+#define GEODE_DEFINE_EVENT_EXPORTS
+#include "../include/ill-integration.hpp"
+
+#include <Geode/Geode.hpp>
+#include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/LevelEditorLayer.hpp>
+#include <Geode/binding/PlayLayer.hpp>
+#include <Geode/modify/LevelInfoLayer.hpp>
+#include "ImpossibleLevelsLayer.hpp"
+#include "UIHelpers.hpp"
+
+using namespace geode::prelude;
+using namespace ill::ui;
+using ill::ImpossibleLevelsAPI;
+
+namespace {
+    bool inMenus() {
+        return !PlayLayer::get() && !LevelEditorLayer::get();
+    }
+
+    Result<ill::LevelPtr> find(int levelID) {
+        if (auto level = ImpossibleLevelsAPI::get()->byGameID(levelID)) return Ok(level);
+        return Err("Level is not on the list, or the list is not loaded yet");
+    }
+
+    Result<> showLevel(int levelID) {
+        GEODE_UNWRAP_INTO(auto level, find(levelID));
+        auto popup = LevelDetailsPopup::create({ level }, 0, ImpossibleLevelsLayer::externalCallbacks());
+        if (!popup) return Err("Unable to open the level");
+        popup->show();
+        return Ok();
+    }
+}
+
+Result<int> ill_integration::getRank(int levelID) {
+    // Lit le cache disque au premier appel ; l'appel suivant aboutira.
+    ImpossibleLevelsAPI::get()->ensureCached([] {});
+    GEODE_UNWRAP_INTO(auto level, find(levelID));
+    return Ok(level->rank);
+}
+
+Result<> ill_integration::openLevel(int levelID) {
+    ImpossibleLevelsAPI::get()->ensureCached([] {});
+    return showLevel(levelID);
+}
+
+Result<> ill_integration::openList(std::string search) {
+    if (!inMenus()) return Err("Only available in menus");
+    ImpossibleLevelsLayer::open(search);
+    return Ok();
+}
+
+// Bouton avec le rang ILL sur la page des niveaux presents dans la liste.
+class $modify(ILLInfoLayer, LevelInfoLayer) {
+    // Apres node-ids et les mods qui remplissent le meme menu.
+    static void onModify(auto& self) {
+        (void)self.setHookPriorityPost("LevelInfoLayer::init", Priority::Late);
+    }
+
+    bool init(GJGameLevel* level, bool challenge) {
+        if (!LevelInfoLayer::init(level, challenge)) return false;
+        if (!level || !Mod::get()->getSettingValue<bool>("show-level-button")) return true;
+
+        Ref<ILLInfoLayer> self = this;
+        ImpossibleLevelsAPI::get()->ensureCached([self, id = level->m_levelID.value()] {
+            self->addRankButton(id);
+        });
+        return true;
+    }
+
+    void addRankButton(int levelID) {
+        auto level = ImpossibleLevelsAPI::get()->byGameID(levelID);
+        auto menu = typeinfo_cast<CCMenu*>(this->getChildByID("left-side-menu"));
+        if (!level || !menu) return;
+
+        auto node = CCNode::create();
+        node->setContentSize({ 40.f, 44.f });
+        node->setAnchorPoint({ 0.5f, 0.5f });
+        if (auto logo = CCSprite::create("ill-logo.png"_spr)) {
+            limitNodeSize(logo, { 32.f, 32.f }, 1.f, 0.02f);
+            logo->setPosition({ 20.f, 27.f });
+            node->addChild(logo);
+        }
+        auto rank = label(level->rank > 0 ? fmt::format("#{}", level->rank) : "ILL", "bigFont.fnt", 0.36f, 40.f);
+        rank->setColor(rankColor(level->rank));
+        rank->setPosition({ 20.f, 6.f });
+        node->addChild(rank, 1);
+
+        auto button = CCMenuItemExt::createSpriteExtra(node, [levelID](auto*) { (void)showLevel(levelID); });
+        button->setID("rank-button"_spr);
+        menu->addChild(button);
+        menu->updateLayout();
+    }
+};
+
+$on_mod(Loaded) {
+    listenForKeybindSettingPresses("open-list-keybind", [](Keybind const&, bool down, bool repeat, double) {
+        if (down && !repeat && inMenus()) ImpossibleLevelsLayer::open();
+    });
+}

@@ -1,5 +1,6 @@
 #include "UserData.hpp"
 #include <Geode/Geode.hpp>
+#include <Geode/binding/GJAccountManager.hpp>
 #include <Geode/binding/GJGameLevel.hpp>
 #include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/GameStatsManager.hpp>
@@ -28,6 +29,12 @@ namespace ill {
         std::sort(saved.begin(), saved.end());
         Mod::get()->setSavedValue("favorites", saved);
         return nowFavorite;
+    }
+
+    std::string UserData::playerName() const {
+        auto name = Mod::get()->getSettingValue<std::string>("player-name");
+        if (name.empty()) name = std::string(GJAccountManager::sharedState()->m_username);
+        return string::toLower(name);
     }
 
     Progress UserData::progress(int levelID) const {

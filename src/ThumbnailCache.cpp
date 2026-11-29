@@ -17,6 +17,7 @@ namespace ill {
             Decoded out;
             auto req = web::WebRequest();
             req.userAgent("ImpossibleLevelsGeodeMod/1.1");
+            req.timeout(asp::Duration::fromSecs(15));
             auto res = co_await req.get(url);
 
             if (!res.ok()) {
@@ -72,12 +73,20 @@ namespace ill {
     }
 
     void ThumbnailCache::dropQueued() {
-        for (int id : m_queue) m_waiters.erase(id);
-        m_queue.clear();
-        m_queued.clear();
+        // Une fiche ouverte attend encore son image.
+        std::deque<int> kept;
+        for (int id : m_queue) {
+            if (m_priority.contains(id)) {
+                kept.push_back(id);
+                continue;
+            }
+            m_waiters.erase(id);
+            m_queued.erase(id);
+        }
+        m_queue = std::move(kept);
     }
 
-    CCTexture2D* ThumbnailCache::request(int levelID, std::function<void(CCTexture2D*)> callback) {
+    CCTexture2D* ThumbnailCache::request(int levelID, std::function<void(CCTexture2D*)> callback, bool priority) {
         if (levelID <= 0) return nullptr;
 
         if (auto it = m_textures.find(levelID); it != m_textures.end()) {
@@ -87,9 +96,15 @@ namespace ill {
         if (m_missing.contains(levelID)) return nullptr;
 
         if (callback) m_waiters[levelID].push_back(std::move(callback));
-        if (m_inFlight.contains(levelID) || m_queued.contains(levelID)) return nullptr;
+        if (priority) m_priority.insert(levelID);
+        if (m_inFlight.contains(levelID)) return nullptr;
+        if (m_queued.contains(levelID)) {
+            if (!priority) return nullptr;
+            std::erase(m_queue, levelID);
+        }
 
-        m_queue.push_back(levelID);
+        if (priority) m_queue.push_front(levelID);
+        else m_queue.push_back(levelID);
         m_queued.insert(levelID);
         pump();
         return nullptr;
@@ -103,6 +118,7 @@ namespace ill {
 
         async::spawn(downloadImage(std::move(url)), [this, levelID](Decoded result) {
             m_inFlight.erase(levelID);
+            m_priority.erase(levelID);
 
             CCTexture2D* tex = nullptr;
             if (result.image) {

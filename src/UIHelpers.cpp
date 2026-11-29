@@ -1,5 +1,6 @@
 #include "UIHelpers.hpp"
 #include "ThumbnailCache.hpp"
+#include <Geode/ui/Button.hpp>
 #include <algorithm>
 
 using namespace geode::prelude;
@@ -55,6 +56,110 @@ namespace ill::ui {
         return node;
     }
 
+    ccColor3B textOn(ccColor3B background) {
+        int luminance = (background.r * 299 + background.g * 587 + background.b * 114) / 1000;
+        return luminance > 150 ? ccColor3B { 16, 20, 34 } : ccColor3B { 255, 255, 255 };
+    }
+
+    CCNode* listRow(CCSize const& size, RowSpec const& spec, std::function<void()> action) {
+        auto root = CCNode::create();
+        root->setContentSize(size);
+        root->setAnchorPoint({ 0.5f, 0.5f });
+
+        auto bg = panel({ size.width - 4.f, size.height - 3.f }, spec.background, 215);
+        bg->setPosition(size / 2.f);
+        root->addChild(bg, -1);
+
+        float left = 8.f;
+        if (!spec.lead.empty()) {
+            auto lead = label(spec.lead, "bigFont.fnt", 0.34f, 38.f);
+            lead->setColor(spec.leadColor);
+            lead->setPosition({ 25.f, size.height / 2.f });
+            root->addChild(lead);
+            left = 48.f;
+        }
+
+        float right = size.width - 8.f;
+        if (!spec.value.empty()) {
+            auto value = label(spec.value, "bigFont.fnt", 0.34f, size.width * 0.3f);
+            value->setColor(spec.valueColor);
+            value->setAnchorPoint({ 1.f, 0.5f });
+            value->setPosition({ right, size.height / 2.f });
+            root->addChild(value);
+            right -= value->getScaledContentSize().width + 6.f;
+        }
+
+        float width = std::max(30.f, right - left);
+        bool two = !spec.subtitle.empty();
+        auto title = label(spec.title, "bigFont.fnt", 0.34f, width);
+        title->setAnchorPoint({ 0.f, 0.5f });
+        title->setPosition({ left, size.height * (two ? 0.68f : 0.5f) });
+        root->addChild(title);
+        if (two) {
+            auto subtitle = label(spec.subtitle, "chatFont.fnt", 0.46f, width);
+            subtitle->setColor(kMuted);
+            subtitle->setAnchorPoint({ 0.f, 0.5f });
+            subtitle->setPosition({ left, size.height * 0.3f });
+            root->addChild(subtitle);
+        }
+
+        auto holder = CCNode::create();
+        holder->setContentSize(size);
+        if (!action) {
+            root->setPosition(size / 2.f);
+            holder->addChild(root);
+            return holder;
+        }
+        auto button = Button::createWithNode(root, [action = std::move(action)](Button*) { action(); });
+        button->setPosition(size / 2.f);
+        button->setScaleMultiplier(0.98f);
+        button->setSwallowTouches(false);
+        button->setDragCancelDistance(10.f);
+        holder->addChild(button);
+        return holder;
+    }
+
+    void fillList(ScrollLayer* list, std::vector<CCNode*> const& nodes) {
+        list->m_contentLayer->removeAllChildren();
+        auto view = list->getContentSize();
+
+        float total = 4.f;
+        for (auto* node : nodes) total += node->getContentSize().height;
+        total = std::max(total, view.height);
+
+        float y = total - 2.f;
+        for (auto* node : nodes) {
+            y -= node->getContentSize().height;
+            node->setPosition({ 0.f, y });
+            list->m_contentLayer->addChild(node);
+        }
+        list->m_contentLayer->setContentSize({ view.width, total });
+        list->scrollToTop();
+    }
+
+    void fillListMessage(ScrollLayer* list, std::string const& text) {
+        auto view = list->getContentSize();
+        auto holder = CCNode::create();
+        holder->setContentSize({ view.width, view.height - 6.f });
+        auto lbl = label(text, "bigFont.fnt", 0.34f, view.width - 16.f);
+        lbl->setAlignment(kCCTextAlignmentCenter);
+        lbl->setColor(kMuted);
+        lbl->setPosition(holder->getContentSize() / 2.f);
+        holder->addChild(lbl);
+        fillList(list, { holder });
+    }
+
+    void closePopups() {
+        auto* scene = CCScene::get();
+        if (!scene) return;
+        std::vector<Ref<FLAlertLayer>> open;
+        for (auto* node : CCArrayExt<CCNode*>(scene->getChildren())) {
+            auto* popup = typeinfo_cast<FLAlertLayer*>(node);
+            if (popup && std::string(popup->getID()).starts_with(Mod::get()->getID())) open.push_back(popup);
+        }
+        for (auto& popup : open) popup->keyBackClicked();
+    }
+
     void markFavorite(CCSprite* star, bool favorite) {
         star->setColor(favorite ? ccWHITE : ccColor3B { 70, 76, 100 });
         star->setOpacity(favorite ? 255 : 200);
@@ -105,7 +210,7 @@ namespace ill::ui {
         return true;
     }
 
-    void Thumbnail::load() {
+    void Thumbnail::load(bool priority) {
         if (m_requested) return;
         m_requested = true;
         if (m_levelID <= 0 || !Mod::get()->getSettingValue<bool>("show-thumbnails")) return;
@@ -114,7 +219,7 @@ namespace ill::ui {
         Ref<Thumbnail> self = this;
         auto* cached = ThumbnailCache::get()->request(m_levelID, [self](CCTexture2D* tex) {
             self->apply(tex, true);
-        });
+        }, priority);
         if (cached) apply(cached, false);
     }
 

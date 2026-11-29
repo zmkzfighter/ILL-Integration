@@ -1,5 +1,9 @@
 #include "FilterPopup.hpp"
 #include "UIHelpers.hpp"
+#include <Geode/ui/Button.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
+#include <algorithm>
+#include <unordered_map>
 #include <utility>
 
 using namespace geode::prelude;
@@ -29,14 +33,14 @@ FilterPopup* FilterPopup::create(ill::Filters const& filters, ApplyCallback appl
 }
 
 bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCallback count) {
-    if (!Popup::init(380.f, 262.f, "GJ_square02.png")) return false;
+    if (!Popup::init(380.f, 290.f, "GJ_square02.png")) return false;
     m_filters = filters;
     m_apply = std::move(apply);
     m_count = std::move(count);
     this->setID("FilterPopup"_spr);
     this->setTitle("Filtres", "goldFont.fnt", 0.7f, 18.f);
 
-    addTitle("Rang", 218.f);
+    addTitle("Rang", 244.f);
     m_minInput = TextInput::create(64.f, "Min");
     m_maxInput = TextInput::create(64.f, "Max");
     for (auto [input, value, x] : { std::tuple { m_minInput, filters.minRank, 106.f },
@@ -46,14 +50,14 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
         input->setScale(0.8f);
         if (value > 0) input->setString(std::to_string(value));
         input->setCallback([this](std::string const&) { refresh(); });
-        m_mainLayer->addChildAtPosition(input, Anchor::BottomLeft, ccp(x, 218.f));
+        m_mainLayer->addChildAtPosition(input, Anchor::BottomLeft, ccp(x, 244.f));
     }
     auto dash = label("a", "bigFont.fnt", 0.35f);
-    m_mainLayer->addChildAtPosition(dash, Anchor::BottomLeft, ccp(140.f, 218.f));
+    m_mainLayer->addChildAtPosition(dash, Anchor::BottomLeft, ccp(140.f, 244.f));
 
     float x = 208.f;
     for (int top : { 10, 100, 500 }) {
-        x = addChip(fmt::format("Top {}", top), x, 218.f,
+        x = addChip(fmt::format("Top {}", top), x, 244.f,
             [this, top] { return m_filters.minRank <= 1 && m_filters.maxRank == top; },
             [this, top] {
                 m_minInput->setString("");
@@ -61,39 +65,60 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
             });
     }
 
-    addTitle("Statut", 184.f);
+    addTitle("Statut", 212.f);
     x = 80.f;
     for (int i = 0; i < static_cast<int>(ill::ClearState::COUNT); i++) {
         auto state = static_cast<ill::ClearState>(i);
-        x = addChip(ill::clearStateName(state), x, 184.f,
+        x = addChip(ill::clearStateName(state), x, 212.f,
             [this, state] { return m_filters.clearState == state; },
             [this, state] { m_filters.clearState = state; });
     }
 
-    addTitle("FPS", 152.f);
+    addTitle("FPS", 180.f);
     x = 80.f;
     for (int fps : { 0, 60, 144, 240, 360 }) {
-        x = addChip(fps == 0 ? "Tous" : std::to_string(fps), x, 152.f,
+        x = addChip(fps == 0 ? "Tous" : std::to_string(fps), x, 180.f,
             [this, fps] { return m_filters.fps == fps; },
             [this, fps] { m_filters.fps = fps; });
     }
 
-    addTitle("Duree", 120.f);
+    addTitle("Duree", 148.f);
     x = 80.f;
     for (int i = 0; i < static_cast<int>(ill::LengthRange::COUNT); i++) {
         auto range = static_cast<ill::LengthRange>(i);
-        x = addChip(ill::lengthRangeName(range), x, 120.f,
+        x = addChip(ill::lengthRangeName(range), x, 148.f,
             [this, range] { return m_filters.length == range; },
             [this, range] { m_filters.length = range; });
     }
 
-    addTitle("Options", 88.f);
-    x = addChip("Jouables seulement", 80.f, 88.f,
+    addTitle("Options", 116.f);
+    x = addChip("Jouables seulement", 80.f, 116.f,
         [this] { return m_filters.playableOnly; },
         [this] { m_filters.playableOnly = !m_filters.playableOnly; });
-    addChip("Masquer mes reussites", x, 88.f,
+    addChip("Masquer mes reussites", x, 116.f,
         [this] { return m_filters.hideCompleted; },
         [this] { m_filters.hideCompleted = !m_filters.hideCompleted; });
+
+    addTitle("Records", 84.f);
+    x = 80.f;
+    for (int i = 0; i < static_cast<int>(ill::RecordState::COUNT); i++) {
+        auto state = static_cast<ill::RecordState>(i);
+        x = addChip(ill::recordStateName(state), x, 84.f,
+            [this, state] { return m_filters.records == state; },
+            [this, state] { m_filters.records = state; });
+    }
+    // Cree avec son texte le plus long, qui fixe la largeur du bouton.
+    addChip("Tags : 00", x, 84.f,
+        [this] { return !m_filters.tags.empty(); },
+        [this] {
+            Ref<FilterPopup> self = this;
+            auto popup = TagPopup::create(m_filters.tags, [self](std::vector<int> const& tags) {
+                self->m_filters.tags = tags;
+                self->refresh();
+            });
+            if (popup) popup->show();
+        });
+    m_tagLabel = m_chips.back().text;
 
     m_countLabel = label("", "bigFont.fnt", 0.4f);
     m_mainLayer->addChildAtPosition(m_countLabel, Anchor::Bottom, ccp(0.f, 60.f));
@@ -145,7 +170,7 @@ float FilterPopup::addChip(
         refresh();
     });
     m_buttonMenu->addChildAtPosition(btn, Anchor::BottomLeft, ccp(x + size.width / 2.f, y));
-    m_chips.push_back({ bg, std::move(active) });
+    m_chips.push_back({ bg, lbl, std::move(active) });
     return x + size.width + 5.f;
 }
 
@@ -163,11 +188,95 @@ void FilterPopup::refresh() {
     for (auto const& chip : m_chips) {
         chip.background->setColor(chip.active() ? kAccent : kPanel);
     }
+    if (m_tagLabel) {
+        m_tagLabel->setString(m_filters.tags.empty()
+            ? "Tags..." : fmt::format("Tags : {}", m_filters.tags.size()).c_str());
+    }
     if (m_countLabel && m_count) {
         auto count = m_count(m_filters);
         m_countLabel->setString(fmt::format("{} niveau{}", count, count > 1 ? "x" : "").c_str());
         m_countLabel->setColor(count > 0 ? kGreen : kRed);
     }
+}
+
+TagPopup* TagPopup::create(std::vector<int> selected, std::function<void(std::vector<int> const&)> callback) {
+    auto ret = new TagPopup();
+    if (ret->init(std::move(selected), std::move(callback))) {
+        ret->autorelease();
+        return ret;
+    }
+    delete ret;
+    return nullptr;
+}
+
+bool TagPopup::init(std::vector<int> selected, std::function<void(std::vector<int> const&)> callback) {
+    if (!Popup::init(400.f, 270.f, "GJ_square02.png")) return false;
+    m_selected = std::move(selected);
+    this->setID("TagPopup"_spr);
+    this->setTitle("Tags exiges");
+
+    auto* api = ill::ImpossibleLevelsAPI::get();
+    std::unordered_map<int, int> uses;
+    for (auto const& level : api->cached()) {
+        for (int id : level->tags) uses[id]++;
+    }
+    // Les plus courants d'abord ; un tag sans niveau viderait la liste.
+    std::vector<ill::Tag> tags;
+    for (auto const& tag : api->tags()) {
+        if (uses.contains(tag.id)) tags.push_back(tag);
+    }
+    std::stable_sort(tags.begin(), tags.end(), [&](auto const& a, auto const& b) { return uses[a.id] > uses[b.id]; });
+
+    const CCSize listSize { 372.f, 172.f };
+    auto bg = panel({ listSize.width + 8.f, listSize.height + 8.f }, kPanel, 170);
+    m_mainLayer->addChildAtPosition(bg, Anchor::Center, ccp(0.f, 8.f));
+    auto list = ScrollLayer::create(listSize);
+    list->setID("tag-list"_spr);
+    m_mainLayer->addChildAtPosition(list, Anchor::Center, ccp(0.f, 8.f));
+
+    std::vector<CCNode*> rows;
+    float x = 0.f;
+    for (auto const& tag : tags) {
+        auto lbl = label(fmt::format("{} ({})", tag.name, uses[tag.id]), "bigFont.fnt", 0.32f, 160.f);
+        CCSize size { lbl->getScaledContentSize().width + 14.f, 22.f };
+        if (rows.empty() || x + size.width > listSize.width - 4.f) {
+            auto row = CCNode::create();
+            row->setContentSize({ listSize.width, 27.f });
+            rows.push_back(row);
+            x = 6.f;
+        }
+
+        auto node = CCNode::create();
+        node->setContentSize(size);
+        node->setAnchorPoint({ 0.5f, 0.5f });
+        auto isOn = [this, id = tag.id] { return std::find(m_selected.begin(), m_selected.end(), id) != m_selected.end(); };
+        auto chipBg = panel(size, isOn() ? kAccent : kRow);
+        chipBg->setPosition(size / 2.f);
+        node->addChild(chipBg);
+        lbl->setPosition(size / 2.f);
+        node->addChild(lbl);
+
+        auto button = Button::createWithNode(node, [this, id = tag.id, chipBg, isOn](Button*) {
+            if (isOn()) m_selected.erase(std::find(m_selected.begin(), m_selected.end(), id));
+            else m_selected.push_back(id);
+            chipBg->setColor(isOn() ? kAccent : kRow);
+        });
+        button->setSwallowTouches(false);
+        button->setDragCancelDistance(10.f);
+        button->setPosition({ x + size.width / 2.f, 13.5f });
+        rows.back()->addChild(button);
+        x += size.width + 5.f;
+    }
+    if (rows.empty()) fillListMessage(list, "Tags pas encore charges\nActualise la liste");
+    else fillList(list, rows);
+
+    m_buttonMenu->addChildAtPosition(textButton("Valider", "GJ_button_01.png", 0.7f, [this, callback] {
+        auto apply = callback;
+        auto result = m_selected;
+        this->onClose(nullptr);
+        if (apply) apply(result);
+    }), Anchor::Bottom, ccp(0.f, 26.f));
+    return true;
 }
 
 SortPopup* SortPopup::create(ill::SortMode current, std::function<void(ill::SortMode)> callback) {
@@ -181,7 +290,7 @@ SortPopup* SortPopup::create(ill::SortMode current, std::function<void(ill::Sort
 }
 
 bool SortPopup::init(ill::SortMode current, std::function<void(ill::SortMode)> callback) {
-    if (!Popup::init(260.f, 190.f, "GJ_square02.png")) return false;
+    if (!Popup::init(260.f, 224.f, "GJ_square02.png")) return false;
     this->setID("SortPopup"_spr);
     this->setTitle("Trier par");
 

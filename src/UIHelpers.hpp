@@ -1,7 +1,10 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
+#include <functional>
 #include <string>
+#include <vector>
 
 namespace ill::ui {
 
@@ -42,8 +45,32 @@ namespace ill::ui {
 
     public:
         static Thumbnail* create(int levelID, cocos2d::CCSize const& size);
-        void load();
+        // `priority` : passe devant la file et survit a un changement de page.
+        void load(bool priority = false);
     };
+
+    // Texte lisible (noir ou blanc) sur un fond donne.
+    cocos2d::ccColor3B textOn(cocos2d::ccColor3B background);
+
+    struct RowSpec {
+        std::string lead;
+        std::string title;
+        std::string subtitle;
+        std::string value;
+        cocos2d::ccColor3B leadColor { 255, 255, 255 };
+        cocos2d::ccColor3B valueColor { 255, 255, 255 };
+        cocos2d::ccColor3B background = kRow;
+    };
+
+    // Ligne de liste tactile, qui laisse defiler la liste qui la contient.
+    cocos2d::CCNode* listRow(cocos2d::CCSize const& size, RowSpec const& spec, std::function<void()> action);
+
+    // Empile les noeuds de haut en bas et revient en haut de la liste.
+    void fillList(geode::ScrollLayer* list, std::vector<cocos2d::CCNode*> const& nodes);
+    void fillListMessage(geode::ScrollLayer* list, std::string const& text);
+
+    // Ferme toutes les fenetres du mod, jamais celles du jeu ou d'un autre mod.
+    void closePopups();
 
     // Etoile pleine si favori, eteinte sinon.
     void markFavorite(cocos2d::CCSprite* star, bool favorite);

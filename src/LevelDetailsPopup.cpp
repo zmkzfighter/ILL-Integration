@@ -1,21 +1,21 @@
 #include "LevelDetailsPopup.hpp"
+#include "CommunityPopup.hpp"
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
-#include <ctime>
+#include <Geode/utils/web.hpp>
+#include <algorithm>
+#include <cstdlib>
 
 using namespace geode::prelude;
 using namespace ill::ui;
 
 namespace {
     constexpr float kWidth = 400.f;
-    constexpr float kHeight = 240.f;
+    constexpr float kHeight = 270.f;
 
     std::string dateString(long long timestamp) {
-        if (timestamp <= 0) return "inconnue";
-        std::time_t t = static_cast<std::time_t>(timestamp);
-        auto* tm = std::gmtime(&t);
-        if (!tm) return "inconnue";
-        return fmt::format("{:02d}/{:02d}/{}", tm->tm_mday, tm->tm_mon + 1, tm->tm_year + 1900);
+        auto text = ill::formatDate(timestamp);
+        return text.empty() ? "inconnue" : text;
     }
 
     void setUsable(CCMenuItemSpriteExtra* item, bool usable) {
@@ -62,7 +62,7 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         clipboard::write(std::to_string(level()->levelID));
         Notification::create(fmt::format("ID {} copie !", level()->levelID), NotificationIcon::Success)->show();
     });
-    addButton("Createur", "GJ_button_02.png", 340.f, [this] {
+    m_creatorBtn = addButton("Createur", "GJ_button_02.png", 340.f, [this] {
         auto name = level()->creator;
         auto creator = m_callbacks.creator;
         this->onClose(nullptr);
@@ -84,6 +84,38 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         if (m_callbacks.favorite) m_callbacks.favorite(level());
     }), kWidth - 24.f, kHeight - 22.f);
 
+    if (auto song = CCSprite::createWithSpriteFrameName("GJ_musicIcon_001.png")) {
+        limitNodeSize(song, { 20.f, 20.f }, 2.f, 0.05f);
+        m_songBtn = CCMenuItemExt::createSpriteExtra(song, [this](auto*) {
+            web::openLinkInBrowser(level()->songUrl);
+        });
+        m_songBtn->setID("song-button"_spr);
+        place(m_songBtn, kWidth - 52.f, kHeight - 22.f);
+    }
+
+    char const* tabNames[] = { "Infos", "Records", "Historique" };
+    for (size_t i = 0; i < m_tabs.size(); i++) {
+        CCSize size { 54.f, 17.f };
+        auto node = CCNode::create();
+        node->setContentSize(size);
+        node->setAnchorPoint({ 0.5f, 0.5f });
+        auto bg = panel(size, kPanel);
+        bg->setPosition(size / 2.f);
+        node->addChild(bg);
+        auto lbl = label(tabNames[i], "bigFont.fnt", 0.28f, size.width - 6.f);
+        lbl->setPosition(size / 2.f);
+        node->addChild(lbl);
+        m_tabs[i] = { bg, lbl };
+        place(CCMenuItemExt::createSpriteExtra(node, [this, i](auto*) {
+            m_tab = static_cast<Tab>(i);
+            refresh();
+        }), 243.f + 57.f * i, 217.f);
+    }
+
+    // En 4:3 la fenetre laisse tres peu de marge autour de la fiche.
+    const float margin = (CCDirector::sharedDirector()->getWinSize().width - kWidth) / 2.f;
+    const float offset = std::min(18.f, margin - 12.f);
+
     auto arrow = [&](bool flip, float x, int delta) {
         auto spr = CCSprite::createWithSpriteFrameName("GJ_arrow_03_001.png");
         spr->setFlipX(flip);
@@ -92,8 +124,8 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         place(btn, x, kHeight / 2.f);
         return btn;
     };
-    m_prevBtn = arrow(false, -18.f, -1);
-    m_nextBtn = arrow(true, kWidth + 18.f, 1);
+    m_prevBtn = arrow(false, -offset, -1);
+    m_nextBtn = arrow(true, kWidth + offset, 1);
 
     this->setKeyboardEnabled(true);
     refresh();
@@ -122,86 +154,203 @@ void LevelDetailsPopup::refresh() {
     auto progress = ill::UserData::get()->progress(lvl.levelID);
 
     this->setTitle(lvl.name, "bigFont.fnt", 0.6f, 22.f);
-    m_title->setLimitLabelWidth(kWidth - 90.f, 0.6f, 0.1f);
+    m_title->setLimitLabelWidth(kWidth - 140.f, 0.6f, 0.1f);
 
     if (m_content) m_content->removeFromParent();
+    m_list = nullptr;
     m_content = CCNode::create();
     m_content->setContentSize(m_size);
     m_mainLayer->addChild(m_content, 1);
 
-    // --- Gauche : image et progression.
+    // --- Gauche : image, progression, palier.
     CCSize thumbSize { 180.f, 101.f };
     auto frame = panel({ thumbSize.width + 6.f, thumbSize.height + 6.f }, rankColor(lvl.rank));
-    frame->setPosition({ 110.f, 146.f });
+    frame->setPosition({ 110.f, 173.f });
     m_content->addChild(frame);
 
     auto thumb = Thumbnail::create(lvl.levelID, thumbSize);
-    thumb->setPosition({ 110.f, 146.f });
-    thumb->load();
+    thumb->setPosition({ 110.f, 173.f });
+    thumb->load(true);
     m_content->addChild(thumb);
 
     auto bar = progressBar({ thumbSize.width, 8.f }, progress.percent, progress.completed ? kGreen : kAccent);
-    bar->setPosition({ 20.f, 78.f });
+    bar->setPosition({ 20.f, 105.f });
     m_content->addChild(bar);
+    // Repere du record mondial sur la barre personnelle.
+    if (lvl.recordPercent > 0.0 && lvl.recordPercent < 100.0) {
+        auto mark = CCLayerColor::create({ 255, 206, 84, 255 }, 2.f, 12.f);
+        mark->setPosition({ 20.f + thumbSize.width * static_cast<float>(lvl.recordPercent) / 100.f - 1.f, 103.f });
+        m_content->addChild(mark);
+    }
 
     std::string state = "Pas encore essaye";
+    bool aboveRecord = !progress.completed && lvl.recordPercent > 0.0 && progress.percent > lvl.recordPercent;
     if (progress.completed)      state = "Niveau reussi !";
+    else if (aboveRecord)        state = fmt::format("{}% : au-dessus du record mondial !", progress.percent);
     else if (progress.started()) state = fmt::format("Record {}%  -  entrainement {}%", progress.percent, progress.practice);
-    if (progress.attempts > 0)   state += fmt::format("  -  {} essais", progress.attempts);
+    if (progress.attempts > 0 && !aboveRecord) state += fmt::format("  -  {} essais", progress.attempts);
     auto stateLabel = label(state, "bigFont.fnt", 0.3f, thumbSize.width);
-    stateLabel->setPosition({ 110.f, 65.f });
-    stateLabel->setColor(progress.completed ? kGreen : kMuted);
+    stateLabel->setPosition({ 110.f, 93.f });
+    stateLabel->setColor(progress.completed ? kGreen : aboveRecord ? kYellow : kMuted);
     m_content->addChild(stateLabel);
 
-    // --- Droite : classement, createur, informations.
-    auto info = panel({ 168.f, 148.f }, kPanel, 170);
-    info->setPosition({ 300.f, 127.f });
+    if (auto* tier = ill::ImpossibleLevelsAPI::get()->tierOf(lvl.rank)) {
+        auto tierPill = pill(tier->name, tier->color, textOn(tier->color));
+        tierPill->setPosition({ 110.f - tierPill->getContentSize().width / 2.f, 77.f });
+        m_content->addChild(tierPill);
+    }
+    buildTags();
+
+    // --- Droite : contenu de l'onglet.
+    auto info = panel({ 170.f, 144.f }, kPanel, 170);
+    info->setPosition({ 300.f, 134.f });
     m_content->addChild(info);
+    for (size_t i = 0; i < m_tabs.size(); i++) {
+        bool active = i == static_cast<size_t>(m_tab);
+        m_tabs[i].background->setColor(active ? kAccent : kPanel);
+        m_tabs[i].label->setColor(active ? ccWHITE : kMuted);
+    }
+    if (!lvl.records.empty()) {
+        m_tabs[1].label->setString(fmt::format("Records {}", lvl.records.size()).c_str());
+    } else {
+        m_tabs[1].label->setString("Records");
+    }
+    m_tabs[1].label->limitLabelWidth(48.f, 0.28f, 0.05f);
 
-    auto rank = label(lvl.rank > 0 ? fmt::format("#{}", lvl.rank) : "Non classe", "bigFont.fnt", 0.6f, 80.f);
-    rank->setAnchorPoint({ 0.f, 0.5f });
-    rank->setColor(rankColor(lvl.rank));
-    rank->setPosition({ 224.f, 186.f });
-    m_content->addChild(rank);
-
-    auto creator = label(fmt::format("par {}", lvl.creator), "goldFont.fnt", 0.45f, 78.f);
-    creator->setAnchorPoint({ 1.f, 0.5f });
-    creator->setPosition({ 376.f, 186.f });
-    m_content->addChild(creator);
-
-    auto added = lvl.addedString();
-    std::pair<char const*, std::string> rows[] = {
-        { "Statut",        lvl.cleared ? "Deja battu" : "Jamais battu" },
-        { "Duree",         lvl.lengthString().empty() ? "inconnue" : lvl.lengthString() },
-        { "FPS",           lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : "inconnu" },
-        { "Note ILL",      fmt::format("{:.1f}", lvl.rating) },
-        { "ID",            lvl.levelID > 0 ? std::to_string(lvl.levelID) : "inconnu" },
-        { "Sortie",        dateString(lvl.publishedTimestamp) },
-        { "Ajout liste",   added.empty() ? dateString(lvl.addedTimestamp) : added },
-        { "Versions GD",   lvl.versions.empty() ? "non precise" : lvl.versions },
-    };
-    float y = 166.f;
-    for (auto const& [title, value] : rows) {
-        auto left = label(title, "bigFont.fnt", 0.3f, 70.f);
-        left->setAnchorPoint({ 0.f, 0.5f });
-        left->setColor(kMuted);
-        left->setPosition({ 224.f, y });
-        m_content->addChild(left);
-
-        auto right = label(value, "bigFont.fnt", 0.3f, 88.f);
-        right->setAnchorPoint({ 1.f, 0.5f });
-        right->setPosition({ 376.f, y });
-        m_content->addChild(right);
-        y -= 14.5f;
+    if (m_tab == Tab::Info) {
+        buildInfo();
+    } else {
+        m_list = ScrollLayer::create({ 164.f, 136.f });
+        m_list->setPosition({ 300.f, 134.f });
+        m_content->addChild(m_list, 1);
+        if (m_tab == Tab::Records) buildRecords();
+        else buildHistory();
     }
 
     if (m_star) markFavorite(m_star, ill::UserData::get()->isFavorite(lvl.listId));
 
     m_prevBtn->setVisible(m_index > 0);
     m_nextBtn->setVisible(m_index + 1 < m_levels.size());
-    setUsable(m_playBtn, lvl.levelID > 0);
+    if (m_songBtn) m_songBtn->setVisible(!lvl.songUrl.empty());
+    setUsable(m_playBtn, lvl.levelID > 0 && m_callbacks.play);
     setUsable(m_copyBtn, lvl.levelID > 0);
     setUsable(m_videoBtn, !lvl.videoUrl.empty());
+    setUsable(m_creatorBtn, static_cast<bool>(m_callbacks.creator));
+}
+
+void LevelDetailsPopup::buildInfo() {
+    auto const& lvl = *level();
+
+    auto rank = label(lvl.rank > 0 ? fmt::format("#{}", lvl.rank) : "Non classe", "bigFont.fnt", 0.55f, 80.f);
+    rank->setAnchorPoint({ 0.f, 0.5f });
+    rank->setColor(rankColor(lvl.rank));
+    rank->setPosition({ 224.f, 193.f });
+    m_content->addChild(rank);
+
+    auto creator = label(fmt::format("par {}", lvl.creator), "goldFont.fnt", 0.45f, 78.f);
+    creator->setAnchorPoint({ 1.f, 0.5f });
+    creator->setPosition({ 376.f, 193.f });
+    m_content->addChild(creator);
+
+    std::string record = "aucun";
+    if (!lvl.records.empty()) {
+        auto const& best = lvl.records.front();
+        record = fmt::format("{} {}", best.runString(), best.player);
+    }
+    auto added = lvl.addedString();
+    std::pair<char const*, std::string> rows[] = {
+        { "Statut",        lvl.cleared ? "Deja battu" : "Jamais battu" },
+        { "Record",        record },
+        { "Points / note", fmt::format("{:.0f} / {:.1f}", lvl.points, lvl.rating) },
+        { "Duree",         lvl.lengthString().empty() ? "inconnue" : lvl.lengthString() },
+        { "FPS",           lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : "inconnu" },
+        { "ID",            lvl.levelID > 0 ? std::to_string(lvl.levelID) : "inconnu" },
+        { "Sortie",        dateString(lvl.publishedTimestamp) },
+        { "Ajout liste",   added.empty() ? dateString(lvl.addedTimestamp) : added },
+        { "Versions GD",   lvl.versions.empty() ? "non precise" : lvl.versions },
+    };
+    float y = 175.f;
+    for (auto const& [title, value] : rows) {
+        auto left = label(title, "bigFont.fnt", 0.28f, 70.f);
+        left->setAnchorPoint({ 0.f, 0.5f });
+        left->setColor(kMuted);
+        left->setPosition({ 224.f, y });
+        m_content->addChild(left);
+
+        auto right = label(value, "bigFont.fnt", 0.28f, 88.f);
+        right->setAnchorPoint({ 1.f, 0.5f });
+        right->setPosition({ 376.f, y });
+        m_content->addChild(right);
+        y -= 12.8f;
+    }
+}
+
+void LevelDetailsPopup::buildRecords() {
+    auto current = level();
+    std::vector<CCNode*> rows;
+    for (auto const& record : current->records) {
+        RowSpec spec;
+        spec.title = record.player;
+        spec.subtitle = record.fps > 0.0 ? fmt::format("{:.0f} FPS{}", record.fps, record.cbs ? " CBS" : "") : "";
+        auto date = ill::formatDate(record.timestamp > 0 ? record.timestamp : record.addedTimestamp);
+        if (!date.empty()) spec.subtitle += (spec.subtitle.empty() ? "" : "  -  ") + date;
+        spec.value = record.runString();
+        spec.valueColor = record.length() >= 100.0 ? kGreen : kYellow;
+        rows.push_back(listRow({ 164.f, 32.f }, spec, [this, player = record.player] {
+            if (auto popup = PlayerPopup::create(player, m_callbacks)) popup->show();
+        }));
+        if (record.videoUrl.starts_with("http")) {
+            RowSpec video;
+            video.title = "Voir la video de ce passage";
+            video.background = kPillDark;
+            rows.push_back(listRow({ 164.f, 20.f }, video, [url = record.videoUrl] { web::openLinkInBrowser(url); }));
+        }
+    }
+    if (rows.empty()) fillListMessage(m_list, "Aucun record valide
+La place est libre !");
+    else fillList(m_list, rows);
+}
+
+void LevelDetailsPopup::buildHistory() {
+    fillListMessage(m_list, "Chargement...");
+    Ref<LevelDetailsPopup> self = this;
+    auto listId = level()->listId;
+    ill::ImpossibleLevelsAPI::get()->fetchRankHistory(listId, [self, listId](auto const& changes, std::string const& error) {
+        // Entre-temps, l'onglet ou le niveau affiche a pu changer.
+        if (!self->m_list || self->m_tab != Tab::History || self->level()->listId != listId) return;
+        if (!error.empty()) {
+            fillListMessage(self->m_list, fmt::format("Historique indisponible
+{}", error));
+            return;
+        }
+        std::vector<CCNode*> rows;
+        for (auto const& change : changes) {
+            RowSpec spec;
+            bool up = change.newRank < change.oldRank;
+            spec.title = fmt::format("#{} > #{}", change.oldRank, change.newRank);
+            spec.subtitle = ill::formatDate(change.timestamp);
+            spec.value = fmt::format("{}{}", up ? "+" : "-", std::abs(change.oldRank - change.newRank));
+            spec.valueColor = up ? kGreen : kRed;
+            rows.push_back(listRow({ 164.f, 28.f }, spec, nullptr));
+        }
+        if (rows.empty()) fillListMessage(self->m_list, "Aucun changement de rang");
+        else fillList(self->m_list, rows);
+    });
+}
+
+// Ce qui ne rentre pas sur la ligne est omis.
+void LevelDetailsPopup::buildTags() {
+    float x = 20.f;
+    for (int id : level()->tags) {
+        auto* tag = ill::ImpossibleLevelsAPI::get()->tag(id);
+        if (!tag) continue;
+        auto node = pill(tag->name, kPillDark, kMuted);
+        float width = node->getContentSize().width;
+        if (x + width > kWidth - 18.f) break;
+        node->setPosition({ x, 54.f });
+        m_content->addChild(node);
+        x += width + 3.f;
+    }
 }
 
 void LevelDetailsPopup::keyDown(enumKeyCodes key, double timestamp) {

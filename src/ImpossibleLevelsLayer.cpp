@@ -1,4 +1,5 @@
 #include "ImpossibleLevelsLayer.hpp"
+#include "CommunityPopup.hpp"
 #include "FilterPopup.hpp"
 #include "LevelCell.hpp"
 #include "LevelDetailsPopup.hpp"
@@ -80,6 +81,30 @@ CCScene* ImpossibleLevelsLayer::scene() {
     return scene;
 }
 
+void ImpossibleLevelsLayer::open(std::string const& search) {
+    auto* director = CCDirector::sharedDirector();
+    auto* running = director->getRunningScene();
+    if (!running || typeinfo_cast<CCTransitionScene*>(running)) return;
+    loadState();
+    closePopups();
+
+    auto* current = running->getChildByType<ImpossibleLevelsLayer>(0);
+    if (!search.empty()) {
+        s_state.filters = {};
+        s_state.category = ListCategory::All;
+        s_state.search = search;
+        s_state.page = 0;
+        s_state.scroll = 0.f;
+        if (current) current->setSearch(search);
+    }
+    if (!current) director->pushScene(CCTransitionFade::create(0.5f, scene()));
+}
+
+// Pour les fiches ouvertes hors de la liste : pas de bouton Jouer.
+LevelDetailsPopup::Callbacks ImpossibleLevelsLayer::externalCallbacks() {
+    return { nullptr, nullptr, [](std::string const& creator) { open("@" + creator); } };
+}
+
 void ImpossibleLevelsLayer::loadState() {
     if (s_stateLoaded) return;
     s_stateLoaded = true;
@@ -95,6 +120,8 @@ void ImpossibleLevelsLayer::loadState() {
     s_state.filters.fps = read("filter-fps", 100000);
     s_state.filters.clearState = static_cast<ill::ClearState>(read("filter-clear", static_cast<int>(ill::ClearState::COUNT)));
     s_state.filters.length = static_cast<ill::LengthRange>(read("filter-length", static_cast<int>(ill::LengthRange::COUNT)));
+    s_state.filters.records = static_cast<ill::RecordState>(read("filter-records", static_cast<int>(ill::RecordState::COUNT)));
+    s_state.filters.tags = mod->getSavedValue<std::vector<int>>("filter-tags");
     s_state.filters.playableOnly = mod->getSavedValue<bool>("filter-playable", false);
     s_state.filters.hideCompleted = mod->getSavedValue<bool>("filter-hide-completed", false);
 }
@@ -108,6 +135,8 @@ void ImpossibleLevelsLayer::saveState() {
     mod->setSavedValue<int>("filter-fps", s_state.filters.fps);
     mod->setSavedValue<int>("filter-clear", static_cast<int>(s_state.filters.clearState));
     mod->setSavedValue<int>("filter-length", static_cast<int>(s_state.filters.length));
+    mod->setSavedValue<int>("filter-records", static_cast<int>(s_state.filters.records));
+    mod->setSavedValue("filter-tags", s_state.filters.tags);
     mod->setSavedValue<bool>("filter-playable", s_state.filters.playableOnly);
     mod->setSavedValue<bool>("filter-hide-completed", s_state.filters.hideCompleted);
 }
@@ -151,7 +180,7 @@ bool ImpossibleLevelsLayer::init() {
 void ImpossibleLevelsLayer::setupHeader(CCMenu* menu, float listWidth) {
     auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-    auto title = label("Impossible Levels List", "goldFont.fnt", 0.65f, winSize.width - 170.f);
+    auto title = label("Impossible Levels List", "goldFont.fnt", 0.65f, winSize.width - 236.f);
     title->setID("title"_spr);
     this->addChildAtPosition(title, Anchor::Top, ccp(0.f, -16.f), false);
     title->setZOrder(5);
@@ -166,15 +195,19 @@ void ImpossibleLevelsLayer::setupHeader(CCMenu* menu, float listWidth) {
     backBtn->setID("back-button"_spr);
     menu->addChildAtPosition(backBtn, Anchor::TopLeft, ccp(24.f, -24.f));
 
+    auto tiers = panelButton("Paliers", { 52.f, 20.f }, kPanel, [this] { openTiers(); }).item;
+    tiers->setID("tiers-button"_spr);
+    menu->addChildAtPosition(tiers, Anchor::TopLeft, ccp(74.f, -22.f));
+
     auto topRight = CCMenu::create();
     topRight->setContentSize({ 110.f, 30.f });
     topRight->setAnchorPoint({ 1.f, 0.5f });
     topRight->setLayout(
         RowLayout::create()->setGap(6.f)->setAxisAlignment(AxisAlignment::End)->setAutoScale(false));
     topRight->setID("top-right-menu"_spr);
-    topRight->addChild(panelButton("Site web", { 58.f, 20.f }, kPanel, [] {
-        ill::ImpossibleLevelsAPI::openWebsite();
-    }).item);
+    auto community = panelButton("Communaute", { 72.f, 20.f }, kPanel, [this] { openCommunity(); }).item;
+    community->setID("community-button"_spr);
+    topRight->addChild(community);
     topRight->addChild(iconButton("GJ_updateBtn_001.png", 28.f, [this] { reloadData(true); }));
     topRight->updateLayout();
     this->addChildAtPosition(topRight, Anchor::TopRight, ccp(-8.f, -22.f), false);
@@ -275,6 +308,7 @@ void ImpossibleLevelsLayer::setupFooter(CCMenu* menu, float listWidth) {
     const float left = -listWidth / 2.f;
 
     auto sort = panelButton("", { 104.f, 22.f }, kPanel, [this] {
+        m_searchInput->unfocus();
         SortPopup::create(s_state.sort, [this](ill::SortMode mode) {
             s_state.sort = mode;
             s_state.page = 0;
@@ -297,6 +331,7 @@ void ImpossibleLevelsLayer::setupFooter(CCMenu* menu, float listWidth) {
 
     auto page = panelButton("", { 84.f, 22.f }, kPanel, [this] {
         if (m_pageCount <= 1) return;
+        m_searchInput->unfocus();
         PagePopup::create(m_pageCount, [this](int target) { setPage(target); })->show();
     });
     m_pageLabel = page.text;
@@ -327,12 +362,29 @@ void ImpossibleLevelsLayer::reloadData(bool forceNetwork) {
             self->updateChrome();
             return;
         }
-        if (result.success && !result.pending && forceNetwork) {
-            Notification::create("Liste a jour", NotificationIcon::Success)->show();
-        }
+        if (result.success && !result.pending) self->announceNewLevels(forceNetwork);
         self->updateProgressLabel();
         self->refresh(true);
     });
+}
+
+void ImpossibleLevelsLayer::announceNewLevels(bool forced) {
+    auto* mod = Mod::get();
+    const int lastSeen = mod->getSavedValue<int>("last-seen-id", 0);
+    int newest = lastSeen, count = 0;
+    for (auto const& lvl : ill::ImpossibleLevelsAPI::get()->cached()) {
+        newest = std::max(newest, lvl->listId);
+        if (lvl->listId > lastSeen) count++;
+    }
+    mod->setSavedValue<int>("last-seen-id", newest);
+
+    if (lastSeen > 0 && count > 0) {
+        Notification::create(
+            fmt::format("{} nouveau{} niveau{} depuis ta derniere visite", count, count > 1 ? "x" : "", count > 1 ? "x" : ""),
+            NotificationIcon::Info)->show();
+    } else if (forced) {
+        Notification::create("Liste a jour", NotificationIcon::Success)->show();
+    }
 }
 
 void ImpossibleLevelsLayer::updateProgressLabel() {
@@ -376,7 +428,7 @@ void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
     std::vector<CCNode*> nodes;
     if (s_state.category == ListCategory::All && s_state.page == 0
         && s_state.search.empty() && s_state.filters.activeCount() == 0) {
-        if (auto featured = createFeatured(width)) nodes.push_back(featured);
+        if (auto featured = createFeatured(width, !showsTiers())) nodes.push_back(featured);
     }
 
     ILLLevelCell::Callbacks callbacks {
@@ -386,7 +438,14 @@ void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
     };
     const size_t from = static_cast<size_t>(s_state.page) * pageSize;
     const size_t to = std::min(m_results.size(), from + pageSize);
+    auto* api = ill::ImpossibleLevelsAPI::get();
+    ill::Tier const* lastTier = nullptr;
     for (size_t i = from; i < to; i++) {
+        if (showsTiers()) {
+            auto* tier = api->tierOf(m_results[i]->rank);
+            if (tier && tier != lastTier) nodes.push_back(createTierHeader(*tier, width));
+            lastTier = tier;
+        }
         nodes.push_back(ILLLevelCell::create(m_results[i], { width, rowHeight }, callbacks));
     }
 
@@ -407,7 +466,36 @@ void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
     m_built = m_built || !nodes.empty();
 }
 
-CCNode* ImpossibleLevelsLayer::createFeatured(float width) {
+bool ImpossibleLevelsLayer::showsTiers() const {
+    return s_state.sort == ill::SortMode::Rank && s_state.category == ListCategory::All
+        && s_state.search.empty() && !ill::ImpossibleLevelsAPI::get()->tiers().empty();
+}
+
+CCNode* ImpossibleLevelsLayer::createTierHeader(ill::Tier const& tier, float width) {
+    auto root = CCNode::create();
+    root->setContentSize({ width, 24.f });
+    root->setAnchorPoint({ 0.f, 0.f });
+
+    auto strip = panel({ width - 6.f, 18.f }, tier.color, 235);
+    strip->setPosition({ width / 2.f, 11.f });
+    root->addChild(strip);
+
+    auto color = textOn(tier.color);
+    auto name = label(tier.name, "bigFont.fnt", 0.38f, width * 0.6f);
+    name->setColor(color);
+    name->setAnchorPoint({ 0.f, 0.5f });
+    name->setPosition({ 12.f, 11.5f });
+    root->addChild(name);
+
+    auto range = label(fmt::format("#{} a #{}", tier.firstRank, tier.lastRank), "bigFont.fnt", 0.3f, width * 0.3f);
+    range->setColor(color);
+    range->setAnchorPoint({ 1.f, 0.5f });
+    range->setPosition({ width - 12.f, 11.5f });
+    root->addChild(range);
+    return root;
+}
+
+CCNode* ImpossibleLevelsLayer::createFeatured(float width, bool sectionTitle) {
     auto recent = ill::ImpossibleLevelsAPI::get()->filter(
         ListCategory::Recent, "", {}, ill::SortMode::RecentFirst);
     if (recent.empty()) return nullptr;
@@ -418,21 +506,23 @@ CCNode* ImpossibleLevelsLayer::createFeatured(float width) {
     const float cardWidth = (width - 12.f - gap * 2.f) / 3.f;
 
     auto root = CCNode::create();
-    root->setContentSize({ width, cardHeight + 42.f });
+    const float bottom = sectionTitle ? 20.f : 6.f;
+    root->setContentSize({ width, cardHeight + bottom + 22.f });
     root->setAnchorPoint({ 0.f, 0.f });
 
     auto title = label("Derniers ajouts", "goldFont.fnt", 0.48f);
     title->setAnchorPoint({ 0.f, 0.5f });
-    title->setPosition({ 8.f, cardHeight + 31.f });
+    title->setPosition({ 8.f, cardHeight + bottom + 11.f });
     root->addChild(title);
 
     for (size_t i = 0; i < count; i++) {
         auto card = ILLLevelCell::createCard(recent[i], { cardWidth, cardHeight },
             [this](auto const& lvl) { openDetails(lvl); });
-        card->setPosition({ 6.f + cardWidth / 2.f + i * (cardWidth + gap), 20.f + cardHeight / 2.f });
+        card->setPosition({ 6.f + cardWidth / 2.f + i * (cardWidth + gap), bottom + cardHeight / 2.f });
         root->addChild(card);
     }
 
+    if (!sectionTitle) return root;
     auto section = label("Liste complete", "goldFont.fnt", 0.48f);
     section->setAnchorPoint({ 0.f, 0.5f });
     section->setPosition({ 8.f, 8.f });
@@ -494,6 +584,7 @@ void ImpossibleLevelsLayer::setCategory(ListCategory category) {
 }
 
 void ImpossibleLevelsLayer::setPage(int page) {
+    m_searchInput->unfocus();
     page = std::clamp(page, 0, m_pageCount - 1);
     if (page == s_state.page) return;
     s_state.page = page;
@@ -521,7 +612,39 @@ void ImpossibleLevelsLayer::resetFilters() {
     setSearch("");
 }
 
+void ImpossibleLevelsLayer::openCommunity() {
+    m_searchInput->unfocus();
+    if (auto popup = CommunityPopup::create(popupCallbacks())) popup->show();
+}
+
+void ImpossibleLevelsLayer::openTiers() {
+    m_searchInput->unfocus();
+    auto popup = TierPopup::create([this](ill::Tier const& tier) {
+        s_state.filters = {};
+        s_state.filters.minRank = tier.firstRank;
+        s_state.filters.maxRank = tier.lastRank;
+        s_state.category = ListCategory::All;
+        s_state.sort = ill::SortMode::Rank;
+        setSearch("");
+    });
+    if (popup) popup->show();
+}
+
+LevelDetailsPopup::Callbacks ImpossibleLevelsLayer::popupCallbacks() {
+    return {
+        [this](auto const& lvl) { playLevel(lvl); },
+        [this](auto const&) { onFavoriteChanged(); },
+        [this](std::string const& creator) {
+            closePopups();
+            s_state.filters = {};
+            s_state.category = ListCategory::All;
+            setSearch("@" + creator);
+        },
+    };
+}
+
 void ImpossibleLevelsLayer::openFilters() {
+    m_searchInput->unfocus();
     FilterPopup::create(s_state.filters,
         [this](ill::Filters const& filters) {
             s_state.filters = filters;
@@ -535,6 +658,7 @@ void ImpossibleLevelsLayer::openFilters() {
 }
 
 void ImpossibleLevelsLayer::openRandom() {
+    m_searchInput->unfocus();
     if (m_results.empty()) {
         Notification::create("Aucun niveau dans cette liste", NotificationIcon::Info)->show();
         return;
@@ -545,21 +669,14 @@ void ImpossibleLevelsLayer::openRandom() {
 }
 
 void ImpossibleLevelsLayer::openDetails(ill::LevelPtr const& level) {
+    m_searchInput->unfocus();
     ill::LevelList list = m_results;
     auto it = std::find_if(list.begin(), list.end(), [&](auto const& other) { return other->listId == level->listId; });
     size_t index = 0;
     if (it != list.end()) index = static_cast<size_t>(it - list.begin());
     else list = { level };
 
-    auto popup = LevelDetailsPopup::create(std::move(list), index, {
-        [this](auto const& lvl) { playLevel(lvl); },
-        [this](auto const&) { onFavoriteChanged(); },
-        [this](std::string const& creator) {
-            s_state.filters = {};
-            s_state.category = ListCategory::All;
-            setSearch("@" + creator);
-        },
-    });
+    auto popup = LevelDetailsPopup::create(std::move(list), index, popupCallbacks());
     if (popup) popup->show();
 }
 
@@ -582,6 +699,9 @@ void ImpossibleLevelsLayer::onDeferredRefresh(float) {
 void ImpossibleLevelsLayer::onEnter() {
     CCLayer::onEnter();
     // Retour d'un niveau : la progression a pu changer.
+    if (m_enteredOnce && std::string(m_searchInput->getString()) != s_state.search) {
+        m_searchInput->setString(s_state.search);
+    }
     if (m_enteredOnce && !m_results.empty()) {
         updateProgressLabel();
         refresh(true);
@@ -603,6 +723,10 @@ void ImpossibleLevelsLayer::onExit() {
 }
 
 void ImpossibleLevelsLayer::keyBackClicked() {
+    // Sinon une reponse arrivant pendant la transition ouvre le niveau.
+    auto* glm = GameLevelManager::sharedState();
+    if (glm->m_levelManagerDelegate == this) glm->m_levelManagerDelegate = nullptr;
+    finishLoading();
     CCDirector::sharedDirector()->popSceneWithTransition(0.4f, kPopTransitionFade);
 }
 
@@ -629,6 +753,7 @@ void ImpossibleLevelsLayer::keyDown(enumKeyCodes key, double timestamp) {
 }
 
 void ImpossibleLevelsLayer::playLevel(ill::LevelPtr const& level) {
+    m_searchInput->unfocus();
     if (level->levelID <= 0) {
         Notification::create("L'ID de ce niveau est inconnu", NotificationIcon::Error)->show();
         return;
@@ -649,8 +774,10 @@ void ImpossibleLevelsLayer::playLevel(ill::LevelPtr const& level) {
     m_loadingToast = Notification::create(fmt::format("Chargement de {}...", level->name), NotificationIcon::Loading, 8.f);
     m_loadingToast->show();
 
+    auto* search = GJSearchObject::create(SearchType::Search, std::to_string(level->levelID));
+    m_pendingKey = search->getKey();
     glm->m_levelManagerDelegate = this;
-    glm->getOnlineLevels(GJSearchObject::create(SearchType::Search, std::to_string(level->levelID)));
+    glm->getOnlineLevels(search);
 }
 
 void ImpossibleLevelsLayer::openLevelInfo(GJGameLevel* level) {
@@ -661,7 +788,7 @@ void ImpossibleLevelsLayer::openLevelInfo(GJGameLevel* level) {
 void ImpossibleLevelsLayer::finishLoading() {
     m_pendingLoadLevelID = 0;
     if (m_loadingToast) {
-        m_loadingToast->hide();
+        m_loadingToast->cancel();
         m_loadingToast = nullptr;
     }
 }
@@ -674,7 +801,7 @@ void ImpossibleLevelsLayer::loadLevelsFailed(char const* key, int) {
     loadLevelsFailed(key);
 }
 
-void ImpossibleLevelsLayer::loadLevelsFinished(CCArray* levels, char const*) {
+void ImpossibleLevelsLayer::loadLevelsFinished(CCArray* levels, char const* key) {
     if (m_pendingLoadLevelID == 0) return;
 
     GJGameLevel* found = nullptr;
@@ -687,6 +814,9 @@ void ImpossibleLevelsLayer::loadLevelsFinished(CCArray* levels, char const*) {
         }
     }
 
+    // Reponse tardive a une demande precedente.
+    if (!found && key && m_pendingKey != key) return;
+
     GameLevelManager::sharedState()->m_levelManagerDelegate = nullptr;
     finishLoading();
     if (found) {
@@ -696,8 +826,8 @@ void ImpossibleLevelsLayer::loadLevelsFinished(CCArray* levels, char const*) {
     }
 }
 
-void ImpossibleLevelsLayer::loadLevelsFailed(char const*) {
-    if (m_pendingLoadLevelID == 0) return;
+void ImpossibleLevelsLayer::loadLevelsFailed(char const* key) {
+    if (m_pendingLoadLevelID == 0 || (key && m_pendingKey != key)) return;
     GameLevelManager::sharedState()->m_levelManagerDelegate = nullptr;
     finishLoading();
     Notification::create("Les serveurs GD n'ont pas repondu", NotificationIcon::Error)->show();

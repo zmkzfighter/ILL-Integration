@@ -33,6 +33,7 @@ namespace ill {
         std::unordered_set<int> m_missing; // 404 : inutile de redemander
         std::deque<int> m_queue;
         std::unordered_set<int> m_queued;
+        std::unordered_set<int> m_priority;
         std::unordered_map<int, std::vector<std::function<void(cocos2d::CCTexture2D*)>>> m_waiters;
 
         void store(int levelID, cocos2d::CCTexture2D* tex);
@@ -46,7 +47,7 @@ namespace ill {
         // Renvoie la texture si elle est en cache. Sinon renvoie nullptr et
         // appelle `callback` plus tard sur le thread principal, au plus une
         // fois, et jamais en cas d'echec.
-        cocos2d::CCTexture2D* request(int levelID, std::function<void(cocos2d::CCTexture2D*)> callback);
+        cocos2d::CCTexture2D* request(int levelID, std::function<void(cocos2d::CCTexture2D*)> callback, bool priority = false);
 
         // Abandonne les demandes pas encore parties (changement de page).
         void dropQueued();
