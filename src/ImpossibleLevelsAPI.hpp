@@ -1,114 +1,227 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
-#include <Geode/utils/web.hpp>
 #include <matjson.hpp>
-#include <string>
-#include <vector>
 #include <functional>
-#include <ctime>
-
-// ============================================================================
-// NOTE IMPORTANTE SUR L'API
-// ----------------------------------------------------------------------------
-// Le site https://impossiblelevels.com/ charge sa liste via JavaScript, donc
-// la structure exacte du JSON renvoyé par api.impossiblelevels.com n'a pas pu
-// être inspectée à l'écriture de ce mod (site rendu côté client, endpoints
-// non publics/documentés). Le parsing ci-dessous est donc VOLONTAIREMENT
-// tolérant : il essaie plusieurs noms de clés possibles pour chaque champ, et
-// n'importe quel champ manquant prend une valeur par défaut plutôt que de
-// crasher.
-//
-// COMMENT AJUSTER SI CA NE MATCHE PAS DU PREMIER COUP :
-// 1. Compile et lance le mod, ouvre la liste en jeu.
-// 2. Ouvre la console Geode (Geode -> Console dans le menu du loader).
-// 3. Le mod logue le JSON brut de la première réponse HTTP (voir
-//    `ImpossibleLevelsAPI::fetchLevels`, log::debug("Raw JSON: {}", ...)).
-// 4. Compare les clés réelles avec la liste `tryKeys(...)` de
-//    `ImpossibleLevel::fromJson` ci-dessous et ajoute/corrige les noms.
-// ============================================================================
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace ill {
 
-    enum class ListCategory {
-        All,
-        // Les N derniers niveaux ajoutes a la liste (par id interne
-        // decroissant). L'API n'expose aucune date d'ajout, donc une fenetre
-        // "cette semaine / ce mois-ci" est impossible a calculer : c'est un
-        // nombre d'entrees, pas une duree.
-        Recent
-    };
+    enum class ListCategory { All, Recent, Favorites, Progress, COUNT };
 
-    // Ordre d'affichage de la liste.
     enum class SortMode {
-        Rank,          // #1 en premier (ordre naturel de la liste)
+        Rank,
         NameAZ,
         NameZA,
-        RecentFirst,   // dernier ajoute a la liste en premier
-        OldestFirst,   // plus ancien ajout en premier (chronologique)
-        LengthDesc,    // plus long en premier
-        RatingDesc,    // meilleure note en premier
+        RecentFirst,
+        OldestFirst,
+        LengthDesc,
+        RatingDesc,
+        PointsDesc,
+        RecordDesc,
         COUNT
     };
 
-    // Libelle court affiche dans le popup de filtres.
+    enum class ClearState { Any, NeverBeaten, Beaten, COUNT };
+    enum class RecordState { Any, With, Without, COUNT };
+    enum class LengthRange { Any, Under30s, Under1m, Under2m, Over2m, COUNT };
+
     char const* sortModeName(SortMode mode);
+    char const* clearStateName(ClearState state);
+    char const* lengthRangeName(LengthRange range);
+    char const* recordStateName(RecordState state);
+
+    std::string formatPercent(double value);          // "0.75%", "43%"
+    std::string formatDate(long long timestamp);      // "13/07/2026", vide si inconnue
+
+    // Un passage valide par impossiblelevels.com, de `start` a `end` %.
+    struct Record {
+        std::string player;
+        std::string playerLower;
+        std::string videoUrl;
+        double start = 0.0;
+        double end = 0.0;
+        double points = 0.0;
+        double fps = 0.0;
+        bool cbs = false;
+        long long timestamp = 0;       // jour du passage, souvent inconnu
+        long long addedTimestamp = 0;  // validation par la liste
+
+        double length() const { return end - start; }
+        bool fromZero() const { return start <= 0.0; }
+        std::string runString() const;
+    };
+
+    struct Tag {
+        int id = 0;
+        std::string name;
+        std::string description;
+    };
+
+    struct Tier {
+        std::string name;
+        int firstRank = 0;
+        int lastRank = 0;
+        cocos2d::ccColor3B color { 255, 255, 255 };
+    };
+
+    struct LeaderboardEntry {
+        std::string name;
+        std::string nameLower;
+        double points = 0.0;
+        int records = 0;
+        int place = 0;
+    };
+
+    struct RankChange {
+        int oldRank = 0;
+        int newRank = 0;
+        long long timestamp = 0;
+    };
+
+    struct FormerTop {
+        int listId = 0;
+        int levelID = 0;
+        std::string name;
+        long long timestamp = 0;
+    };
 
     struct ImpossibleLevel {
-        // `id` cote API : identifiant interne de la liste. Il s'incremente a
-        // chaque ajout, donc l'ordre des id = l'ordre d'ajout a la liste (il
-        // n'est PAS correle a datePublished : l'id le plus haut est un niveau
-        // GD de 2014). C'est le seul indicateur d'anciennete disponible.
-        int listId = 0;
-        int rank = 0;                  // Position dans le classement (0 = inconnu)
-        int levelID = 0;               // ID du niveau GD, 0 si l'API renvoie "N/A"
+        int listId = 0;                // `id` cote API, croit a chaque ajout
+        int rank = 0;                  // 0 = inconnu
+        int levelID = 0;               // 0 si l'API renvoie "N/A"
         std::string name = "Inconnu";
         std::string creator = "Inconnu";
+        std::string nameLower;
+        std::string creatorLower;
+        std::string versions;          // `versionPossible`, souvent vide
         double fps = 0.0;
-        double lengthSeconds = 0.0;    // `levelLength` : une duree en secondes
-        double rating = 0.0;           // note ILL du niveau (peut etre negative)
-        std::string videoUrl;          // `showcaseLink`
-        std::string thumbnailUrl;      // presque toujours vide cote API
-        long long publishedTimestamp = 0;  // `datePublished` = date de sortie GD
-        bool cleared = false;          // inverse de `uncleared`
-        bool visible = true;           // `visible` : false = masque de la liste
+        double lengthSeconds = 0.0;
+        double rating = 0.0;           // peut etre negative
+        std::string videoUrl;
+        long long publishedTimestamp = 0;  // sortie du niveau sur GD
+        long long addedTimestamp = 0;      // ajout a la liste, 0 si inconnu
+        bool cleared = false;
+        bool visible = true;
+        double points = 0.0;
+        double recordPercent = 0.0;    // meilleur passage depuis 0 %
+        std::string songUrl;
+        std::vector<int> tags;
+        std::vector<Record> records;   // du plus long au plus court
+
+        bool hasTag(int id) const;
 
         static ImpossibleLevel fromJson(matjson::Value const& j);
 
-        // "1:38" a partir de lengthSeconds, vide si inconnu.
-        std::string lengthString() const;
+        std::string lengthString() const;   // "1:38", vide si inconnu
+        std::string addedString() const;    // "il y a 3 j", vide si inconnu ou ancien
+    };
+
+    // Partages : une cellule ou un popup garde son niveau valide meme si la
+    // liste est rafraichie entre-temps.
+    using LevelPtr = std::shared_ptr<ImpossibleLevel const>;
+    using LevelList = std::vector<LevelPtr>;
+
+    // Contenu d'un telechargement complet, deja decode.
+    struct ListData {
+        LevelList levels;
+        std::vector<Tag> tags;
+        std::vector<Tier> tiers;
+        std::string error;
+        long long timestamp = 0;
+    };
+
+    struct Filters {
+        int minRank = 0;
+        int maxRank = 0;
+        int fps = 0;                   // 0 = tous
+        ClearState clearState = ClearState::Any;
+        LengthRange length = LengthRange::Any;
+        bool playableOnly = false;
+        bool hideCompleted = false;
+        RecordState records = RecordState::Any;
+        std::vector<int> tags;         // tous exiges
+
+        int activeCount() const;
+        bool operator==(Filters const&) const = default;
     };
 
     class ImpossibleLevelsAPI {
+    public:
+        struct Result {
+            bool success = false;
+            bool pending = false;      // une version plus recente va suivre
+            std::string error;
+        };
+        using Callback = std::function<void(Result const&)>;
+
     protected:
-        static ImpossibleLevelsAPI* s_instance;
-
-        std::vector<ImpossibleLevel> m_cachedLevels;
+        LevelList m_levels;
+        std::vector<Tag> m_tags;
+        std::vector<Tier> m_tiers;
+        std::unordered_map<int, LevelPtr> m_byGameID;
+        std::unordered_map<int, LevelPtr> m_byListID;
+        std::vector<LeaderboardEntry> m_leaderboard;
+        long long m_leaderboardTime = 0;
+        std::unordered_map<int, std::vector<RankChange>> m_history;
+        std::vector<FormerTop> m_formerTops;
+        std::vector<std::function<void()>> m_cacheWaiters;
         long long m_lastFetchTime = 0;
+        bool m_diskTried = false;
         bool m_isFetching = false;
+        std::vector<Callback> m_waiters;
 
-        std::string baseUrl() const;
+        void readDiskCache();
+        void download();
+        void notify(Result const& result);
+        void adopt(ListData&& data);
+        bool isFresh() const;
 
     public:
         static ImpossibleLevelsAPI* get();
 
-        // Récupère (avec cache) la liste complète depuis l'API.
-        // `force` ignore le cache et refait un appel réseau.
-        void fetchLevels(bool force, std::function<void(std::vector<ImpossibleLevel> const&, bool /*success*/, std::string /*error*/)> callback);
+        // `callback` arrive sur le thread principal, une ou deux fois : le
+        // cache d'abord (`pending`), puis la reponse du reseau.
+        void fetchLevels(bool force, Callback callback);
 
-        // Filtre la liste déjà en cache selon la catégorie (Tous / Semaine / Mois),
-        // un texte de recherche, et une plage de rang.
-        std::vector<ImpossibleLevel> filter(
+        // Cache disque seulement : `callback` arrive une fois la lecture finie,
+        // aucune requete reseau n'est lancee.
+        void ensureCached(std::function<void()> callback);
+
+        template <class T>
+        using DataCallback = std::function<void(std::vector<T> const& data, std::string const& error)>;
+
+        // Reponse immediate si la donnee est deja en memoire.
+        void fetchLeaderboard(DataCallback<LeaderboardEntry> callback);
+        void fetchRankHistory(int listId, DataCallback<RankChange> callback);
+        void fetchFormerTops(DataCallback<FormerTop> callback);
+
+        std::vector<Tag> const& tags() const { return m_tags; }
+        std::vector<Tier> const& tiers() const { return m_tiers; }
+        Tag const* tag(int id) const;
+        Tier const* tierOf(int rank) const;
+        LevelPtr byGameID(int levelID) const;
+        LevelPtr byListID(int listId) const;
+
+        struct PlayerRecord {
+            LevelPtr level;
+            Record const* record;      // valide tant que `level` est garde
+        };
+        std::vector<PlayerRecord> recordsOf(std::string const& player) const;
+        std::vector<PlayerRecord> latestRecords(size_t count) const;
+
+        LevelList filter(
             ListCategory category,
             std::string const& searchQuery,
-            int minRank,
-            int maxRank,
-            SortMode sort = SortMode::Rank
+            Filters const& filters,
+            SortMode sort
         ) const;
 
-        std::vector<ImpossibleLevel> const& cached() const { return m_cachedLevels; }
+        LevelList const& cached() const { return m_levels; }
 
-        // Ouvre la page web du niveau/liste dans le navigateur par défaut.
         static void openWebsite(std::string const& path = "");
     };
 

@@ -1,32 +1,42 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
+#include <Geode/ui/Button.hpp>
 #include "ImpossibleLevelsAPI.hpp"
-#include "ThumbnailCache.hpp"
+#include "UIHelpers.hpp"
 
-// Une cellule représentant un niveau dans la liste (mode normal ou "featured"
-// pour les blocs Nouveautés semaine/mois, plus grands et mis en valeur).
-class ILLLevelCell : public cocos2d::CCLayerColor {
+// Une ligne de la liste. Toucher la ligne ouvre la fiche du niveau ; l'etoile
+// et le bouton Jouer sont a droite, hors de cette zone.
+class ILLLevelCell : public cocos2d::CCNode {
+public:
+    using LevelCallback = std::function<void(ill::LevelPtr const&)>;
+
+    struct Callbacks {
+        LevelCallback open;
+        LevelCallback play;
+        LevelCallback favorite;   // apres bascule du favori
+    };
+
 protected:
-    ill::ImpossibleLevel m_level;
-    bool m_featured;
-    std::function<void(ill::ImpossibleLevel const&)> m_onPlay;
-    std::function<void(ill::ImpossibleLevel const&)> m_onShowcase;
+    ill::LevelPtr m_level;
+    Callbacks m_callbacks;
+    ill::ui::Thumbnail* m_thumbnail = nullptr;
+    cocos2d::CCSprite* m_star = nullptr;
 
-    bool init(ill::ImpossibleLevel const& level, bool featured, float width, float height);
-    void setupThumbnail(float x, float w, float h);
-
-    void onPlay(cocos2d::CCObject*);
-    void onShowcase(cocos2d::CCObject*);
-    void onCopyId(cocos2d::CCObject*);
+    bool init(ill::LevelPtr level, cocos2d::CCSize const& size, Callbacks callbacks);
+    cocos2d::CCNode* createContent(cocos2d::CCSize const& size, bool completed, int percent);
+    void addPills(cocos2d::CCNode* parent, float x, float y, float maxX, bool completed, int percent);
 
 public:
-    static ILLLevelCell* create(
-        ill::ImpossibleLevel const& level,
-        bool featured,
-        float width,
-        float height,
-        std::function<void(ill::ImpossibleLevel const&)> onPlay,
-        std::function<void(ill::ImpossibleLevel const&)> onShowcase = nullptr
-    );
+    static ILLLevelCell* create(ill::LevelPtr level, cocos2d::CCSize const& size, Callbacks callbacks);
+
+    // Grande carte a vignette du bandeau "Derniers ajouts".
+    static geode::Button* createCard(ill::LevelPtr level, cocos2d::CCSize const& size, LevelCallback open);
+
+    void updateFavorite();
+    int listId() const { return m_level->listId; }
+
+    // ScrollLayer masque les lignes hors de la zone visible : c'est ce qui
+    // declenche le chargement de la vignette a la premiere apparition.
+    void setVisible(bool visible) override;
 };

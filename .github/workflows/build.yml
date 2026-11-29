@@ -51,7 +51,7 @@ jobs:
         uses: geode-sdk/build-geode-mod@main
         with:
           target: ${{ matrix.config.target }}
-          # 'given' = la version de Geode declaree dans mod.json (5.10.1),
+          # 'given' = la version de Geode declaree dans mod.json (6.0.0),
           # pour que la CI compile exactement contre ce que le mod annonce.
           sdk: given
           # Necessaire pour que le job 'package' puisse fusionner les
