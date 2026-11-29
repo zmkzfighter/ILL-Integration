@@ -1,19 +1,44 @@
 #include "LevelCell.hpp"
+#include "UserData.hpp"
+#include <algorithm>
+#include <vector>
 
 using namespace geode::prelude;
+using namespace ill::ui;
 
-ILLLevelCell* ILLLevelCell::create(
-    ill::ImpossibleLevel const& level,
-    bool featured,
-    float width,
-    float height,
-    std::function<void(ill::ImpossibleLevel const&)> onPlay,
-    std::function<void(ill::ImpossibleLevel const&)> onShowcase
-) {
+namespace {
+    constexpr float kButtonColumn = 78.f;
+
+    // Les boutons sont dans une liste defilante : ils ne doivent ni avaler le
+    // toucher, ni s'activer quand le doigt fait glisser la liste.
+    void makeScrollFriendly(Button* button) {
+        button->setSwallowTouches(false);
+        button->setDragCancelDistance(10.f);
+    }
+
+    // Les boutons de GD sont plus grands que la ligne : on les borne.
+    CCSprite* icon(char const* frame, float size) {
+        auto spr = CCSprite::createWithSpriteFrameName(frame);
+        if (spr) limitNodeSize(spr, { size, size }, 2.f, 0.05f);
+        return spr;
+    }
+
+    CCNode* iconHolder(float size, std::initializer_list<CCSprite*> sprites) {
+        auto node = CCNode::create();
+        node->setContentSize({ size, size });
+        node->setAnchorPoint({ 0.5f, 0.5f });
+        for (auto* spr : sprites) {
+            if (!spr) continue;
+            spr->setPosition({ size / 2.f, size / 2.f });
+            node->addChild(spr);
+        }
+        return node;
+    }
+}
+
+ILLLevelCell* ILLLevelCell::create(ill::LevelPtr level, CCSize const& size, Callbacks callbacks) {
     auto ret = new ILLLevelCell();
-    ret->m_onPlay = onPlay;
-    ret->m_onShowcase = onShowcase;
-    if (ret->init(level, featured, width, height)) {
+    if (ret->init(std::move(level), size, std::move(callbacks))) {
         ret->autorelease();
         return ret;
     }
@@ -21,168 +46,175 @@ ILLLevelCell* ILLLevelCell::create(
     return nullptr;
 }
 
-bool ILLLevelCell::init(ill::ImpossibleLevel const& level, bool featured, float width, float height) {
-    m_level = level;
-    m_featured = featured;
+bool ILLLevelCell::init(ill::LevelPtr level, CCSize const& size, Callbacks callbacks) {
+    if (!CCNode::init()) return false;
+    m_level = std::move(level);
+    m_callbacks = std::move(callbacks);
+    setContentSize(size);
+    setAnchorPoint({ 0.f, 0.f });
 
-    cocos2d::ccColor4B bg = featured
-        ? cocos2d::ccColor4B{ 30, 40, 70, 255 }
-        : (level.rank % 2 == 0
-            ? cocos2d::ccColor4B{ 0, 0, 0, 60 }
-            : cocos2d::ccColor4B{ 0, 0, 0, 30 });
+    auto progress = ill::UserData::get()->progress(m_level->levelID);
 
-    if (!CCLayerColor::initWithColor(bg, width, height)) return false;
-    setContentSize({ width, height });
+    auto bg = panel({ size.width - 6.f, size.height - 4.f },
+                    progress.completed ? kRowDone : kRow, 215);
+    bg->setPosition(size / 2.f);
+    addChild(bg, -1);
 
-    const float pad       = 8.f;
-    const float rankCol   = 34.f;   // largeur reservee au rang
-    const float btnCol    = 132.f;  // largeur reservee aux boutons de droite
-    const bool  showThumb = Mod::get()->getSettingValue<bool>("show-thumbnails");
-    const float thumbW    = showThumb ? (featured ? 74.f : 58.f) : 0.f;
-    const float thumbGap  = showThumb ? 6.f : 0.f;
+    CCSize contentSize { size.width - kButtonColumn, size.height };
+    auto open = Button::createWithNode(
+        createContent(contentSize, progress.completed, progress.percent),
+        [this](Button*) { if (m_callbacks.open) m_callbacks.open(m_level); });
+    open->setPosition(contentSize / 2.f);
+    open->setScaleMultiplier(0.98f);
+    makeScrollFriendly(open);
+    open->setID("open-button"_spr);
+    addChild(open);
 
-    // --- Boutons a droite, dans un RowLayout : plus d'offsets en dur qui se
-    //     chevauchaient des qu'un bouton apparaissait ou disparaissait.
-    auto menu = CCMenu::create();
-    menu->setContentSize({ btnCol, height });
-    menu->setAnchorPoint({ 1.f, 0.5f });
-    menu->setPosition({ width - pad, height / 2.f });
-    menu->setLayout(
-        geode::RowLayout::create()
-            ->setGap(5.f)
-            ->setAxisAlignment(geode::AxisAlignment::End)
-            ->setAutoScale(false)
-    );
-    addChild(menu, 10);
+    m_heartOn  = icon("gj_heartOn_001.png", 20.f);
+    m_heartOff = icon("gj_heartOff_001.png", 20.f);
+    if (m_heartOff) m_heartOff->setOpacity(150);
+    auto heart = Button::createWithNode(iconHolder(28.f, { m_heartOn, m_heartOff }), [this](Button*) {
+        ill::UserData::get()->toggleFavorite(m_level->listId);
+        updateFavorite();
+        if (m_callbacks.favorite) m_callbacks.favorite(m_level);
+    });
+    heart->setPosition({ size.width - 60.f, size.height / 2.f });
+    makeScrollFriendly(heart);
+    heart->setID("favorite-button"_spr);
+    addChild(heart);
+    updateFavorite();
 
-    // Ordre d'ajout = ordre de gauche a droite : Jouer finit a droite.
-    if (!m_level.videoUrl.empty()) {
-        auto vidSpr = ButtonSprite::create("Vid", "goldFont.fnt", "GJ_button_05.png", 0.8f);
-        vidSpr->setScale(0.42f);
-        menu->addChild(CCMenuItemSpriteExtra::create(vidSpr, this, menu_selector(ILLLevelCell::onShowcase)));
-    }
-
-    bool playable = level.levelID > 0;
-
-    if (playable) {
-        // GJ_copyBtn_001.png existe bien ; l'ancienne icone video devinee
-        // (gj_watchVideoBtn_001.png) n'existe pas et s'affichait en damier.
-        if (auto copySpr = CCSprite::createWithSpriteFrameName("GJ_copyBtn_001.png")) {
-            copySpr->setScale(0.5f);
-            menu->addChild(CCMenuItemSpriteExtra::create(copySpr, this, menu_selector(ILLLevelCell::onCopyId)));
-        }
-    }
-
-    auto playSpr = ButtonSprite::create(
-        playable ? "Jouer" : "Pas d'ID", "goldFont.fnt",
-        playable ? "GJ_button_01.png" : "GJ_button_04.png", 0.8f);
-    playSpr->setScale(0.48f);
-    menu->addChild(CCMenuItemSpriteExtra::create(playSpr, this, menu_selector(ILLLevelCell::onPlay)));
-
-    menu->updateLayout();
-
-    // --- Colonne de gauche : rang, puis le tag NOUVEAU EN DESSOUS. Les deux
-    //     etaient dessines a x = pad a 11 px d'ecart : ils se superposaient.
-    if (level.rank > 0) {
-        auto rankLabel = CCLabelBMFont::create(fmt::format("#{}", level.rank).c_str(), "goldFont.fnt");
-        rankLabel->setAnchorPoint({ 0.f, 0.5f });
-        rankLabel->limitLabelWidth(rankCol - 6.f, featured ? 0.5f : 0.42f, 0.2f);
-        rankLabel->setPosition({ pad, featured ? height * 0.66f : height * 0.5f });
-        addChild(rankLabel, 11);
-    }
-
-    if (featured) {
-        auto tag = CCLabelBMFont::create("NOUVEAU", "bigFont.fnt");
-        tag->setAnchorPoint({ 0.f, 0.5f });
-        tag->limitLabelWidth(rankCol - 6.f, 0.3f, 0.15f);
-        tag->setColor({ 255, 220, 90 });
-        tag->setPosition({ pad, height * 0.28f });
-        addChild(tag, 11);
-    }
-
-    // --- Vignette, entre le rang et le texte -----------------------------
-    const float thumbX = pad + (level.rank > 0 ? rankCol : 0.f);
-    if (showThumb) {
-        setupThumbnail(thumbX, thumbW, thumbW * 9.f / 16.f);
-    }
-
-    // --- Bloc texte, borne par les colonnes reservees --------------------
-    const float textLeft  = thumbX + thumbW + thumbGap;
-    const float textWidth = std::max(40.f, width - pad - btnCol - textLeft - 6.f);
-
-    auto nameLabel = CCLabelBMFont::create(level.name.c_str(), "bigFont.fnt");
-    nameLabel->setAnchorPoint({ 0.f, 0.5f });
-    nameLabel->limitLabelWidth(textWidth, featured ? 0.45f : 0.38f, 0.16f);
-    nameLabel->setPosition({ textLeft, height * 0.66f });
-    addChild(nameLabel, 11);
-
-    std::string infoStr = fmt::format("par {}", level.creator);
-    if (auto len = level.lengthString(); !len.empty()) infoStr += fmt::format("  |  {}", len);
-    if (level.fps > 0.0) infoStr += fmt::format("  |  {:.0f} FPS", level.fps);
-    infoStr += fmt::format("  |  {:.1f} pts", level.rating);
-    if (!level.cleared) infoStr += "  |  jamais battu";
-
-    auto infoLabel = CCLabelBMFont::create(infoStr.c_str(), "chatFont.fnt");
-    infoLabel->setAnchorPoint({ 0.f, 0.5f });
-    infoLabel->limitLabelWidth(textWidth, 0.38f, 0.14f);
-    infoLabel->setColor({ 180, 180, 190 });
-    infoLabel->setPosition({ textLeft, height * 0.30f });
-    addChild(infoLabel, 11);
+    bool playable = m_level->levelID > 0;
+    auto playIcon = icon(playable ? "GJ_playBtn2_001.png" : "GJ_lock_001.png", playable ? 32.f : 20.f);
+    if (playIcon && !playable) playIcon->setOpacity(120);
+    auto play = Button::createWithNode(iconHolder(34.f, { playIcon }), [this](Button*) {
+        if (m_callbacks.play) m_callbacks.play(m_level);
+    });
+    play->setPosition({ size.width - 26.f, size.height / 2.f });
+    makeScrollFriendly(play);
+    play->setID("play-button"_spr);
+    addChild(play);
 
     return true;
 }
 
-void ILLLevelCell::setupThumbnail(float x, float w, float h) {
-    // Cadre toujours present : il tient la place pendant le chargement, ce
-    // qui evite que la ligne se reorganise quand l'image arrive.
-    auto frame = cocos2d::extension::CCScale9Sprite::create("square02b_001.png");
-    frame->setContentSize({ w, h });
-    frame->setAnchorPoint({ 0.f, 0.5f });
-    frame->setPosition({ x, getContentSize().height / 2.f });
-    frame->setOpacity(70);
-    addChild(frame, 10);
+CCNode* ILLLevelCell::createContent(CCSize const& size, bool completed, int percent) {
+    auto root = CCNode::create();
+    root->setContentSize(size);
+    root->setAnchorPoint({ 0.5f, 0.5f });
 
-    if (m_level.levelID <= 0) return;
+    auto tint = rankColor(m_level->rank);
+    auto strip = panel({ 5.f, size.height - 12.f }, tint, 255);
+    strip->setPosition({ 9.f, size.height / 2.f });
+    root->addChild(strip);
 
-    // Le sprite est cree vide et retenu par le callback : si la cellule est
-    // detruite avant l'arrivee de l'image, le Ref garde le sprite en vie et
-    // la mise a jour se fait dans le vide, sans acces invalide.
-    auto holder = cocos2d::CCSprite::create();
-    holder->setAnchorPoint({ 0.f, 0.5f });
-    holder->setPosition({ x, getContentSize().height / 2.f });
-    addChild(holder, 11);
+    auto rank = label(m_level->rank > 0 ? fmt::format("#{}", m_level->rank) : "-", "bigFont.fnt", 0.42f, 38.f);
+    rank->setColor(tint);
+    rank->setPosition({ 35.f, size.height / 2.f });
+    root->addChild(rank);
 
-    geode::Ref<cocos2d::CCSprite> ref = holder;
-    auto apply = [ref, w, h](cocos2d::CCTexture2D* tex) {
-        if (!tex) return;
-        ref->setTexture(tex);
-        ref->setTextureRect({ 0.f, 0.f, tex->getContentSize().width, tex->getContentSize().height });
-        auto size = ref->getContentSize();
-        if (size.width > 0.f && size.height > 0.f) {
-            // `contain` : on garde le ratio, l'image tient dans le cadre.
-            ref->setScale(std::min(w / size.width, h / size.height));
+    float textLeft = 60.f;
+    if (Mod::get()->getSettingValue<bool>("show-thumbnails")) {
+        CCSize thumbSize { (size.height - 10.f) * 16.f / 9.f, size.height - 10.f };
+        m_thumbnail = Thumbnail::create(m_level->levelID, thumbSize);
+        m_thumbnail->setPosition({ 58.f + thumbSize.width / 2.f, size.height / 2.f });
+        root->addChild(m_thumbnail);
+        if (percent > 0) {
+            m_thumbnail->addChild(progressBar({ thumbSize.width, 3.f }, percent,
+                                              completed ? kGreen : kAccent), 2);
         }
-    };
+        textLeft = 58.f + thumbSize.width + 8.f;
+    }
+    float textWidth = std::max(40.f, size.width - textLeft - 4.f);
 
-    if (auto cached = ill::ThumbnailCache::get()->request(m_level.levelID, apply)) {
-        apply(cached);
+    auto name = label(m_level->name, "bigFont.fnt", 0.38f, textWidth);
+    name->setAnchorPoint({ 0.f, 0.5f });
+    name->setPosition({ textLeft, size.height * 0.76f });
+    root->addChild(name);
+
+    auto creator = label(fmt::format("par {}", m_level->creator), "goldFont.fnt", 0.36f, textWidth);
+    creator->setAnchorPoint({ 0.f, 0.5f });
+    creator->setPosition({ textLeft, size.height * 0.5f });
+    root->addChild(creator);
+
+    addPills(root, textLeft, size.height * 0.23f, size.width - 2.f, completed, percent);
+    return root;
+}
+
+// Du plus au moins utile : ce qui ne rentre pas dans la ligne est omis.
+void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool completed, int percent) {
+    struct Pill { std::string text; ccColor3B bg; ccColor3B fg; };
+    std::vector<Pill> pills;
+
+    if (completed)                pills.push_back({ "Reussi", { 46, 150, 80 }, ccWHITE });
+    else if (percent > 0)         pills.push_back({ fmt::format("{}%", percent), { 40, 96, 190 }, ccWHITE });
+    if (!m_level->cleared)        pills.push_back({ "Jamais battu", { 150, 40, 56 }, { 255, 224, 224 } });
+    if (auto added = m_level->addedString(); !added.empty())
+        pills.push_back({ added, { 196, 140, 30 }, ccWHITE });
+    if (auto len = m_level->lengthString(); !len.empty())
+        pills.push_back({ len, kPillDark, kMuted });
+    if (m_level->fps > 0.0)       pills.push_back({ fmt::format("{:.0f} FPS", m_level->fps), kPillDark, kMuted });
+    pills.push_back({ fmt::format("Note {:.1f}", m_level->rating), kPillDark, kMuted });
+
+    for (auto const& item : pills) {
+        auto node = pill(item.text, item.bg, item.fg);
+        if (x + node->getContentSize().width > maxX) break;
+        node->setPosition({ x, y });
+        parent->addChild(node);
+        x += node->getContentSize().width + 3.f;
     }
 }
 
-void ILLLevelCell::onPlay(cocos2d::CCObject*) {
-    if (m_level.levelID <= 0) {
-        Notification::create("L'API ne fournit pas d'ID GD pour ce niveau.", NotificationIcon::Error)->show();
-        return;
-    }
-    if (m_onPlay) m_onPlay(m_level);
+void ILLLevelCell::updateFavorite() {
+    bool favorite = ill::UserData::get()->isFavorite(m_level->listId);
+    if (m_heartOn)  m_heartOn->setVisible(favorite);
+    if (m_heartOff) m_heartOff->setVisible(!favorite);
 }
 
-void ILLLevelCell::onShowcase(cocos2d::CCObject*) {
-    if (m_onShowcase) m_onShowcase(m_level);
+void ILLLevelCell::setVisible(bool visible) {
+    CCNode::setVisible(visible);
+    if (visible && m_thumbnail) m_thumbnail->load();
 }
 
-void ILLLevelCell::onCopyId(cocos2d::CCObject*) {
-    if (m_level.levelID <= 0) return;
-    geode::utils::clipboard::write(std::to_string(m_level.levelID));
-    Notification::create(fmt::format("ID {} copie !", m_level.levelID), NotificationIcon::Success)->show();
+Button* ILLLevelCell::createCard(ill::LevelPtr level, CCSize const& size, LevelCallback open) {
+    auto root = CCNode::create();
+    root->setContentSize(size);
+    root->setAnchorPoint({ 0.5f, 0.5f });
+
+    auto frame = panel(size, rankColor(level->rank), 255);
+    frame->setPosition(size / 2.f);
+    root->addChild(frame, -1);
+
+    auto thumb = Thumbnail::create(level->levelID, { size.width - 4.f, size.height - 4.f });
+    thumb->setPosition(size / 2.f);
+    thumb->load();
+    root->addChild(thumb);
+
+    // Voile sombre en bas pour que le texte reste lisible sur l'image.
+    auto shade = CCLayerGradient::create({ 0, 0, 0, 0 }, { 0, 0, 0, 230 });
+    shade->setContentSize({ size.width - 4.f, size.height * 0.75f });
+    shade->setPosition({ 2.f, 2.f });
+    root->addChild(shade, 1);
+
+    auto name = label(level->name, "bigFont.fnt", 0.34f, size.width - 14.f);
+    name->setAnchorPoint({ 0.f, 0.5f });
+    name->setPosition({ 7.f, 20.f });
+    root->addChild(name, 2);
+
+    auto info = label(fmt::format("#{}  par {}", level->rank, level->creator), "goldFont.fnt", 0.3f, size.width - 14.f);
+    info->setAnchorPoint({ 0.f, 0.5f });
+    info->setPosition({ 7.f, 9.f });
+    root->addChild(info, 2);
+
+    auto added = level->addedString();
+    auto tag = pill(added.empty() ? "Nouveau" : added, { 196, 140, 30 });
+    tag->setPosition({ 6.f, size.height - 11.f });
+    root->addChild(tag, 2);
+
+    auto button = Button::createWithNode(root, [level, open = std::move(open)](Button*) {
+        if (open) open(level);
+    });
+    button->setScaleMultiplier(0.96f);
+    makeScrollFriendly(button);
+    return button;
 }

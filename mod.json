@@ -10,7 +10,7 @@
 	"id": "zmkzfighter.ill-integration",
 	"name": "ILL-Integration",
 	"developers": ["zmkzfighter"],
-	"description": "Parcours et charge directement les niveaux de l'Impossible Levels List (impossiblelevels.com) depuis le jeu, avec mise en avant des nouveautes de la semaine et du mois.",
+	"description": "Parcours et charge directement les niveaux de l'Impossible Levels List (impossiblelevels.com) depuis le jeu, avec favoris, progression personnelle, filtres et fiches detaillees.",
 	"links": {
 		"source": "https://github.com/zmkzfighter/ILL-Integration"
 	},
@@ -35,7 +35,7 @@
 		},
 		"recent-count": {
 			"name": "Taille de l'onglet Nouveautes",
-			"description": "Nombre de derniers niveaux ajoutes a la liste affiches dans l'onglet Nouveautes. L'API n'expose aucune date d'ajout : c'est un nombre d'entrees, pas une duree.",
+			"description": "Nombre de derniers niveaux ajoutes a la liste affiches dans l'onglet Nouveautes.",
 			"type": "int",
 			"default": 50,
 			"min": 5,

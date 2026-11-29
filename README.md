@@ -12,57 +12,31 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
   automatiquement juste au-dessus du bouton retour en bas à gauche (repéré
   via l'ID `back-button` que Geode assigne automatiquement).
 - **Écran complet** avec :
-  - Onglets **Tous / Cette semaine / Ce mois-ci**.
-  - Barre de **recherche** (nom du niveau ou du créateur).
-  - **Filtre par plage de rang** (bouton "filtres").
-  - **Mise en avant** des nouveautés de la semaine et du mois en haut de
-    l'onglet "Tous", dans des cellules plus grandes et marquées "NOUVEAU".
-  - Chaque cellule a un bouton **Jouer** qui télécharge le niveau depuis les
-    serveurs GD par son ID et ouvre directement `LevelInfoLayer` (l'écran
-    d'info du niveau, comme si tu l'avais cherché toi-même), ainsi qu'un
-    bouton pour copier l'ID et (si l'API le fournit) un lien vers les
-    records.
-  - Bouton **Site web** pour ouvrir impossiblelevels.com dans le navigateur.
-  - Bouton **rafraîchir** pour forcer un nouveau fetch réseau (sinon un cache
-    configurable est utilisé, réglable dans les paramètres du mod).
+  - Onglets **Tous / Nouveautés / Favoris / Ma progression**.
+  - **Recherche** par nom, créateur, ID, `#rang` ou `@créateur`.
+  - **Filtres** : rang, jamais battu / déjà battu, FPS, durée, jouables
+    seulement, masquer mes réussites — avec le nombre de niveaux en direct.
+  - **Tri** en un clic, **aller à une page**, **niveau au hasard**.
+  - Bandeau des trois **derniers ajouts** en haut de l'onglet "Tous".
+  - Sur chaque ligne : vignette, pourcentage personnel, étiquettes, **favori**
+    et **Jouer**. Toucher la ligne ouvre la **fiche du niveau** (infos
+    complètes, vidéo, copie de l'ID, autres niveaux du créateur, flèches pour
+    passer au niveau suivant).
+  - Onglet, tri et filtres mémorisés ; position conservée au retour d'un niveau.
+  - Clavier : flèches pour changer de page ou de fiche, F5 pour actualiser.
 
-## ⚠️ Point important sur l'API (à lire avant de compiler)
+## Données
 
-Le site `impossiblelevels.com` charge ses données via JavaScript côté
-client : je n'ai pas pu observer le JSON exact renvoyé par
-`api.impossiblelevels.com` (site rendu dynamiquement, endpoint racine
-`/api` seul renvoie une 404 — ce n'est pas un endpoint utilisable tel quel).
-
-Pour ne pas bloquer sur cette inconnue, le mod est construit ainsi :
-
-1. Un seul appel réseau vers `{api-base-url}/levels` (configurable dans les
-   paramètres du mod si l'URL réelle diffère) est fait pour récupérer
-   **toute** la liste.
-2. Les catégories "Semaine" / "Mois" sont calculées **côté mod**, en filtrant
-   par date d'ajout (7 et 30 jours par défaut, réglables). Ça évite de
-   deviner des endpoints séparés qui n'existent peut-être pas.
-3. Le parsing JSON (`ImpossibleLevelsAPI::fromJson` dans
-   `ImpossibleLevelsAPI.cpp`) essaie **plusieurs noms de champs plausibles**
-   pour chaque donnée (ex: `levelID`, `levelId`, `level_id`...) et ne plante
-   jamais sur un champ manquant.
-
-### Si la liste reste vide ou mal remplie après compilation
-
-1. Lance le jeu avec le mod installé, ouvre la console Geode
-   (`Geode → Console` dans le menu du loader).
-2. Ouvre l'écran Impossible Levels en jeu : la première réponse brute de
-   l'API est loguée (`log::debug("[ImpossibleLevels] Raw JSON...`).
-3. Compare les vraies clés du JSON avec celles testées dans
-   `ImpossibleLevel::fromJson` (fichier `src/ImpossibleLevelsAPI.cpp`) et
-   ajoute/corrige les noms de clés en conséquence — c'est centralisé dans
-   cette seule fonction.
-4. Si l'API a un chemin différent de `/levels` (par ex. `/list`,
-   `/api/v1/levels`...), change simplement la valeur "URL de base de l'API"
-   dans les paramètres du mod, ou modifie `baseUrl() + "/levels"` dans
-   `ImpossibleLevelsAPI::fetchLevels`.
-
-Autrement dit : l'architecture réseau est isolée dans un seul fichier pour
-que cet ajustement soit rapide, sans toucher à l'UI.
+- La liste vient de `{api-base-url}/levels` (un seul appel, ~1,9 Mo). Elle est
+  gardée sur le disque : l'écran s'ouvre aussitôt, même hors ligne, puis
+  s'actualise en arrière-plan quand le cache a expiré.
+- Le JSON et les vignettes sont décodés hors du thread principal ; les
+  vignettes ne se chargent que pour les lignes visibles (120 gardées en
+  mémoire au plus).
+- La progression vient de la sauvegarde de Geometry Dash, les favoris sont
+  enregistrés par le mod. Rien n'est envoyé à un serveur.
+- Si l'API change, tout le parsing est dans `ImpossibleLevel::fromJson`
+  (`src/ImpossibleLevelsAPI.cpp`).
 
 ## Compilation
 
@@ -139,17 +113,6 @@ Pense à :
 
 ## Points à vérifier / limites connues
 
-- Le hook `LevelManagerDelegate` (chargement d'un niveau par ID depuis les
-  serveurs GD) a une signature qui a légèrement varié selon les versions de
-  GD/Geode. Le fichier `ImpossibleLevelsLayer.cpp` fournit les deux formes
-  (avec et sans paramètre entier final) **sans `override`** exprès, pour que
-  ça compile quelle que soit la version exacte de ton SDK — vérifie dans la
-  console que le chargement fonctionne bien après compilation.
-- Aucune image de niveau (thumbnail) n'est affichée pour l'instant : l'API
-  ne semble pas exposer d'images statiques facilement téléchargeables dans
-  le jeu (nécessiterait un chargement de texture réseau supplémentaire). Le
-  champ `thumbnailUrl` est récupéré et prêt à être utilisé si tu veux
-  ajouter ça.
 - La compilation est vérifiée automatiquement par la CI (Win64, MacOS,
   Android32/64), mais le mod n'a pas été testé **en jeu** : récupère
   l'artefact `.geode` du dernier run, installe-le, et ajuste le parsing de

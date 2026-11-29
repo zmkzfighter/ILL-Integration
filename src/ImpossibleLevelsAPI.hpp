@@ -1,114 +1,113 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
-#include <Geode/utils/web.hpp>
 #include <matjson.hpp>
+#include <functional>
+#include <memory>
 #include <string>
 #include <vector>
-#include <functional>
-#include <ctime>
-
-// ============================================================================
-// NOTE IMPORTANTE SUR L'API
-// ----------------------------------------------------------------------------
-// Le site https://impossiblelevels.com/ charge sa liste via JavaScript, donc
-// la structure exacte du JSON renvoyé par api.impossiblelevels.com n'a pas pu
-// être inspectée à l'écriture de ce mod (site rendu côté client, endpoints
-// non publics/documentés). Le parsing ci-dessous est donc VOLONTAIREMENT
-// tolérant : il essaie plusieurs noms de clés possibles pour chaque champ, et
-// n'importe quel champ manquant prend une valeur par défaut plutôt que de
-// crasher.
-//
-// COMMENT AJUSTER SI CA NE MATCHE PAS DU PREMIER COUP :
-// 1. Compile et lance le mod, ouvre la liste en jeu.
-// 2. Ouvre la console Geode (Geode -> Console dans le menu du loader).
-// 3. Le mod logue le JSON brut de la première réponse HTTP (voir
-//    `ImpossibleLevelsAPI::fetchLevels`, log::debug("Raw JSON: {}", ...)).
-// 4. Compare les clés réelles avec la liste `tryKeys(...)` de
-//    `ImpossibleLevel::fromJson` ci-dessous et ajoute/corrige les noms.
-// ============================================================================
 
 namespace ill {
 
-    enum class ListCategory {
-        All,
-        // Les N derniers niveaux ajoutes a la liste (par id interne
-        // decroissant). L'API n'expose aucune date d'ajout, donc une fenetre
-        // "cette semaine / ce mois-ci" est impossible a calculer : c'est un
-        // nombre d'entrees, pas une duree.
-        Recent
-    };
+    enum class ListCategory { All, Recent, Favorites, Progress, COUNT };
 
-    // Ordre d'affichage de la liste.
     enum class SortMode {
-        Rank,          // #1 en premier (ordre naturel de la liste)
+        Rank,
         NameAZ,
         NameZA,
-        RecentFirst,   // dernier ajoute a la liste en premier
-        OldestFirst,   // plus ancien ajout en premier (chronologique)
-        LengthDesc,    // plus long en premier
-        RatingDesc,    // meilleure note en premier
+        RecentFirst,
+        OldestFirst,
+        LengthDesc,
+        RatingDesc,
         COUNT
     };
 
-    // Libelle court affiche dans le popup de filtres.
+    enum class ClearState { Any, NeverBeaten, Beaten, COUNT };
+    enum class LengthRange { Any, Under30s, Under1m, Under2m, Over2m, COUNT };
+
     char const* sortModeName(SortMode mode);
+    char const* clearStateName(ClearState state);
+    char const* lengthRangeName(LengthRange range);
 
     struct ImpossibleLevel {
-        // `id` cote API : identifiant interne de la liste. Il s'incremente a
-        // chaque ajout, donc l'ordre des id = l'ordre d'ajout a la liste (il
-        // n'est PAS correle a datePublished : l'id le plus haut est un niveau
-        // GD de 2014). C'est le seul indicateur d'anciennete disponible.
-        int listId = 0;
-        int rank = 0;                  // Position dans le classement (0 = inconnu)
-        int levelID = 0;               // ID du niveau GD, 0 si l'API renvoie "N/A"
+        int listId = 0;                // `id` cote API, croit a chaque ajout
+        int rank = 0;                  // 0 = inconnu
+        int levelID = 0;               // 0 si l'API renvoie "N/A"
         std::string name = "Inconnu";
         std::string creator = "Inconnu";
+        std::string nameLower;
+        std::string creatorLower;
+        std::string versions;          // `versionPossible`, souvent vide
         double fps = 0.0;
-        double lengthSeconds = 0.0;    // `levelLength` : une duree en secondes
-        double rating = 0.0;           // note ILL du niveau (peut etre negative)
-        std::string videoUrl;          // `showcaseLink`
-        std::string thumbnailUrl;      // presque toujours vide cote API
-        long long publishedTimestamp = 0;  // `datePublished` = date de sortie GD
-        bool cleared = false;          // inverse de `uncleared`
-        bool visible = true;           // `visible` : false = masque de la liste
+        double lengthSeconds = 0.0;
+        double rating = 0.0;           // peut etre negative
+        std::string videoUrl;
+        long long publishedTimestamp = 0;  // sortie du niveau sur GD
+        long long addedTimestamp = 0;      // ajout a la liste, 0 si inconnu
+        bool cleared = false;
+        bool visible = true;
 
         static ImpossibleLevel fromJson(matjson::Value const& j);
 
-        // "1:38" a partir de lengthSeconds, vide si inconnu.
-        std::string lengthString() const;
+        std::string lengthString() const;   // "1:38", vide si inconnu
+        std::string addedString() const;    // "il y a 3 j", vide si inconnu ou ancien
+    };
+
+    // Partages : une cellule ou un popup garde son niveau valide meme si la
+    // liste est rafraichie entre-temps.
+    using LevelPtr = std::shared_ptr<ImpossibleLevel const>;
+    using LevelList = std::vector<LevelPtr>;
+
+    struct Filters {
+        int minRank = 0;
+        int maxRank = 0;
+        int fps = 0;                   // 0 = tous
+        ClearState clearState = ClearState::Any;
+        LengthRange length = LengthRange::Any;
+        bool playableOnly = false;
+        bool hideCompleted = false;
+
+        int activeCount() const;
+        bool operator==(Filters const&) const = default;
     };
 
     class ImpossibleLevelsAPI {
+    public:
+        struct Result {
+            bool success = false;
+            bool pending = false;      // une version plus recente va suivre
+            std::string error;
+        };
+        using Callback = std::function<void(Result const&)>;
+
     protected:
-        static ImpossibleLevelsAPI* s_instance;
-
-        std::vector<ImpossibleLevel> m_cachedLevels;
+        LevelList m_levels;
         long long m_lastFetchTime = 0;
+        bool m_diskTried = false;
         bool m_isFetching = false;
+        std::vector<Callback> m_waiters;
 
-        std::string baseUrl() const;
+        void readDiskCache();
+        void download();
+        void notify(Result const& result);
+        bool isFresh() const;
 
     public:
         static ImpossibleLevelsAPI* get();
 
-        // Récupère (avec cache) la liste complète depuis l'API.
-        // `force` ignore le cache et refait un appel réseau.
-        void fetchLevels(bool force, std::function<void(std::vector<ImpossibleLevel> const&, bool /*success*/, std::string /*error*/)> callback);
+        // `callback` arrive sur le thread principal, une ou deux fois : le
+        // cache d'abord (`pending`), puis la reponse du reseau.
+        void fetchLevels(bool force, Callback callback);
 
-        // Filtre la liste déjà en cache selon la catégorie (Tous / Semaine / Mois),
-        // un texte de recherche, et une plage de rang.
-        std::vector<ImpossibleLevel> filter(
+        LevelList filter(
             ListCategory category,
             std::string const& searchQuery,
-            int minRank,
-            int maxRank,
-            SortMode sort = SortMode::Rank
+            Filters const& filters,
+            SortMode sort
         ) const;
 
-        std::vector<ImpossibleLevel> const& cached() const { return m_cachedLevels; }
+        LevelList const& cached() const { return m_levels; }
 
-        // Ouvre la page web du niveau/liste dans le navigateur par défaut.
         static void openWebsite(std::string const& path = "");
     };
 

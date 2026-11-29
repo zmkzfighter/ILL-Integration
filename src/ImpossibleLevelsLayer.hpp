@@ -1,69 +1,103 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
+#include <Geode/ui/Notification.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <Geode/ui/TextInput.hpp>
+#include <array>
 #include "ImpossibleLevelsAPI.hpp"
 
-// Ecran plein cadre listant les niveaux de impossiblelevels.com, avec
-// onglets Tous / Semaine / Mois, recherche, filtres de rang et mise en avant
-// des nouveautés en haut de l'onglet "Tous".
 class ImpossibleLevelsLayer : public cocos2d::CCLayer, public LevelManagerDelegate {
 protected:
-    ill::ListCategory m_category = ill::ListCategory::All;
-    std::string m_searchQuery;
-    int m_minRank = 0;
-    int m_maxRank = 0;
-    ill::SortMode m_sort = ill::SortMode::Rank;
-    int m_page = 0;                      // page courante, 0 = premiere
+    // Garde d'une ouverture a l'autre. Onglet, tri et filtres sont aussi
+    // enregistres d'une session de jeu a l'autre.
+    struct ViewState {
+        ill::ListCategory category = ill::ListCategory::All;
+        ill::SortMode sort = ill::SortMode::Rank;
+        ill::Filters filters;
+        std::string search;
+        int page = 0;
+        float scroll = 0.f;
+    };
+    static ViewState s_state;
+    static bool s_stateLoaded;
+
+    ill::LevelList m_results;          // liste filtree, toutes pages confondues
+    int m_pageCount = 1;
+    bool m_enteredOnce = false;
+    bool m_loading = false;
+    bool m_built = false;
+    std::string m_error;
+    std::string m_pendingSearch;
 
     geode::ScrollLayer* m_scrollLayer = nullptr;
     geode::TextInput* m_searchInput = nullptr;
-    cocos2d::CCMenu* m_tabMenu = nullptr;
-    std::string m_pendingSearch;
-    cocos2d::extension::CCScale9Sprite* m_loadingBg = nullptr;
+    cocos2d::CCNode* m_scrollbar = nullptr;
+    cocos2d::CCNode* m_spinner = nullptr;
     cocos2d::CCLabelBMFont* m_statusLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_progressLabel = nullptr;
     cocos2d::CCLabelBMFont* m_pageLabel = nullptr;
-    ButtonSprite* m_sortSprite = nullptr;
+    cocos2d::CCLabelBMFont* m_sortLabel = nullptr;
+    cocos2d::CCLabelBMFont* m_filterBadge = nullptr;
+    cocos2d::CCNode* m_filterBadgeBg = nullptr;
+    CCMenuItemSpriteExtra* m_prevBtn = nullptr;
+    CCMenuItemSpriteExtra* m_nextBtn = nullptr;
+    CCMenuItemSpriteExtra* m_clearSearchBtn = nullptr;
+    CCMenuItemSpriteExtra* m_resetBtn = nullptr;
+    CCMenuItemSpriteExtra* m_retryBtn = nullptr;
+
+    struct Tab {
+        cocos2d::extension::CCScale9Sprite* background;
+        cocos2d::CCLabelBMFont* label;
+    };
+    std::array<Tab, static_cast<size_t>(ill::ListCategory::COUNT)> m_tabs {};
 
     int m_pendingLoadLevelID = 0;
+    long long m_pendingSince = 0;
+    geode::Ref<geode::Notification> m_loadingToast;
 
-    bool init();
-    void reloadData(bool forceNetwork);
-    void rebuildList();
+    bool init() override;
+    void setupHeader(cocos2d::CCMenu* menu, float listWidth);
+    void setupList(cocos2d::CCMenu* menu, float listWidth, float listTop, float listBottom);
+    void setupFooter(cocos2d::CCMenu* menu, float listWidth);
 
-    void onBack(cocos2d::CCObject*);
-    void keyBackClicked() override;
-    void keyDown(cocos2d::enumKeyCodes key, double repeatDelay) override;
+    void onEnter() override;
     void onExit() override;
-    void onSearchDebounced(float dt);
-    void updateTabVisuals();
-    void onTab(cocos2d::CCObject*);
-    void onRefresh(cocos2d::CCObject*);
-    void onFilters(cocos2d::CCObject*);
-    void onOpenWebsite(cocos2d::CCObject*);
-    void onPrevPage(cocos2d::CCObject*);
-    void onNextPage(cocos2d::CCObject*);
-    void onCycleSort(cocos2d::CCObject*);
+    void keyBackClicked() override;
+    void keyDown(cocos2d::enumKeyCodes key, double timestamp) override;
 
-    void requestPlayLevel(ill::ImpossibleLevel const& level);
-    void requestOpenShowcase(ill::ImpossibleLevel const& level);
+    static void loadState();
+    static void saveState();
 
-    // LevelManagerDelegate
-    // NOTE: la signature exacte de LevelManagerDelegate a legerement varie
-    // entre versions de GD/Geode. Les deux formes (avec et sans le param
-    // entier final) sont fournies SANS le mot-cle `override` afin que le
-    // compilateur retienne automatiquement celle qui correspond vraiment a
-    // la classe de base de ton SDK, sans erreur de compilation si l'autre
-    // forme n'existe pas.
-    void loadLevelsFinished(cocos2d::CCArray* levels, char const* key, int p2);
-    void loadLevelsFailed(char const* key, int p2);
-    void loadLevelsFinished(cocos2d::CCArray* levels, char const* key);
-    void loadLevelsFailed(char const* key);
+    void reloadData(bool forceNetwork);
+    void refresh(bool keepScroll);
+    void buildPage(bool keepScroll);
+    cocos2d::CCNode* createFeatured(float width);
+    void updateChrome();
+    void updateProgressLabel();
+
+    void setCategory(ill::ListCategory category);
+    void setPage(int page);
+    void setSearch(std::string const& text);
+    void resetFilters();
+    void openFilters();
+    void openRandom();
+    void openDetails(ill::LevelPtr const& level);
+    void onFavoriteChanged();
+    void onSearchDebounced(float);
+    void onDeferredRefresh(float);
+
+    void playLevel(ill::LevelPtr const& level);
+    void openLevelInfo(GJGameLevel* level);
+    void finishLoading();
+
+    // LevelManagerDelegate : les deux formes, avec et sans type.
+    void loadLevelsFinished(cocos2d::CCArray* levels, char const* key) override;
+    void loadLevelsFailed(char const* key) override;
+    void loadLevelsFinished(cocos2d::CCArray* levels, char const* key, int type) override;
+    void loadLevelsFailed(char const* key, int type) override;
 
 public:
     static ImpossibleLevelsLayer* create();
     static cocos2d::CCScene* scene();
-
-    void applyFilters(int minRank, int maxRank, ill::SortMode sort);
 };

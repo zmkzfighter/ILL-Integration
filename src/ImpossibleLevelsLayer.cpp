@@ -1,12 +1,68 @@
 #include "ImpossibleLevelsLayer.hpp"
-#include "LevelCell.hpp"
 #include "FilterPopup.hpp"
-#include <Geode/binding/GameLevelManager.hpp>
-#include <Geode/binding/GJSearchObject.hpp>
+#include "LevelCell.hpp"
+#include "LevelDetailsPopup.hpp"
+#include "ThumbnailCache.hpp"
+#include "UIHelpers.hpp"
+#include "UserData.hpp"
 #include <Geode/binding/GJGameLevel.hpp>
+#include <Geode/binding/GJSearchObject.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
 #include <Geode/binding/LevelInfoLayer.hpp>
+#include <Geode/ui/LoadingSpinner.hpp>
+#include <Geode/ui/Scrollbar.hpp>
+#include <algorithm>
+#include <ctime>
+#include <random>
 
 using namespace geode::prelude;
+using namespace ill::ui;
+using ill::ListCategory;
+
+ImpossibleLevelsLayer::ViewState ImpossibleLevelsLayer::s_state;
+bool ImpossibleLevelsLayer::s_stateLoaded = false;
+
+namespace {
+    constexpr char const* kTabNames[] = { "Tous", "Nouveautes", "Favoris", "Ma progression" };
+
+    // Bouton fait d'un panneau arrondi et d'un texte, taille fixe : son
+    // contenu peut changer sans deplacer ses voisins.
+    struct PanelButton {
+        CCMenuItemSpriteExtra* item;
+        CCScale9Sprite* background;
+        CCLabelBMFont* text;
+    };
+
+    PanelButton panelButton(char const* text, CCSize const& size, ccColor3B color, std::function<void()> action) {
+        auto node = CCNode::create();
+        node->setContentSize(size);
+        node->setAnchorPoint({ 0.5f, 0.5f });
+        auto bg = panel(size, color, 230);
+        bg->setPosition(size / 2.f);
+        node->addChild(bg);
+        auto lbl = label(text, "bigFont.fnt", 0.34f, size.width - 10.f);
+        lbl->setPosition({ size.width / 2.f, size.height / 2.f + 0.5f });
+        node->addChild(lbl);
+        auto item = CCMenuItemExt::createSpriteExtra(node, [action = std::move(action)](auto*) { action(); });
+        return { item, bg, lbl };
+    }
+
+    CCMenuItemSpriteExtra* iconButton(char const* frame, float size, std::function<void()> action) {
+        auto spr = CCSprite::createWithSpriteFrameName(frame);
+        limitNodeSize(spr, { size, size }, 2.f, 0.05f);
+        auto holder = CCNode::create();
+        holder->setContentSize(spr->getScaledContentSize());
+        holder->setAnchorPoint({ 0.5f, 0.5f });
+        spr->setPosition(holder->getContentSize() / 2.f);
+        holder->addChild(spr);
+        return CCMenuItemExt::createSpriteExtra(holder, [action = std::move(action)](auto*) { action(); });
+    }
+
+    void setText(CCLabelBMFont* lbl, std::string const& text, float maxWidth, float scale) {
+        lbl->setString(text.c_str());
+        lbl->limitLabelWidth(maxWidth, scale, 0.05f);
+    }
+}
 
 ImpossibleLevelsLayer* ImpossibleLevelsLayer::create() {
     auto ret = new ImpossibleLevelsLayer();
@@ -18,464 +74,599 @@ ImpossibleLevelsLayer* ImpossibleLevelsLayer::create() {
     return nullptr;
 }
 
-cocos2d::CCScene* ImpossibleLevelsLayer::scene() {
+CCScene* ImpossibleLevelsLayer::scene() {
     auto scene = CCScene::create();
     scene->addChild(ImpossibleLevelsLayer::create());
     return scene;
 }
 
+void ImpossibleLevelsLayer::loadState() {
+    if (s_stateLoaded) return;
+    s_stateLoaded = true;
+
+    auto* mod = Mod::get();
+    auto read = [mod](char const* key, int count) {
+        return std::clamp(mod->getSavedValue<int>(key, 0), 0, count - 1);
+    };
+    s_state.category = static_cast<ListCategory>(read("view-category", static_cast<int>(ListCategory::COUNT)));
+    s_state.sort = static_cast<ill::SortMode>(read("view-sort", static_cast<int>(ill::SortMode::COUNT)));
+    s_state.filters.minRank = read("filter-min-rank", 100000);
+    s_state.filters.maxRank = read("filter-max-rank", 100000);
+    s_state.filters.fps = read("filter-fps", 100000);
+    s_state.filters.clearState = static_cast<ill::ClearState>(read("filter-clear", static_cast<int>(ill::ClearState::COUNT)));
+    s_state.filters.length = static_cast<ill::LengthRange>(read("filter-length", static_cast<int>(ill::LengthRange::COUNT)));
+    s_state.filters.playableOnly = mod->getSavedValue<bool>("filter-playable", false);
+    s_state.filters.hideCompleted = mod->getSavedValue<bool>("filter-hide-completed", false);
+}
+
+void ImpossibleLevelsLayer::saveState() {
+    auto* mod = Mod::get();
+    mod->setSavedValue<int>("view-category", static_cast<int>(s_state.category));
+    mod->setSavedValue<int>("view-sort", static_cast<int>(s_state.sort));
+    mod->setSavedValue<int>("filter-min-rank", s_state.filters.minRank);
+    mod->setSavedValue<int>("filter-max-rank", s_state.filters.maxRank);
+    mod->setSavedValue<int>("filter-fps", s_state.filters.fps);
+    mod->setSavedValue<int>("filter-clear", static_cast<int>(s_state.filters.clearState));
+    mod->setSavedValue<int>("filter-length", static_cast<int>(s_state.filters.length));
+    mod->setSavedValue<bool>("filter-playable", s_state.filters.playableOnly);
+    mod->setSavedValue<bool>("filter-hide-completed", s_state.filters.hideCompleted);
+}
+
 bool ImpossibleLevelsLayer::init() {
     if (!CCLayer::init()) return false;
+    loadState();
+    this->setID("ImpossibleLevelsLayer"_spr);
 
     auto winSize = CCDirector::sharedDirector()->getWinSize();
-
-    // Tout est place par rapport a un coin de l'ecran (Anchor) plutot qu'a des
-    // coordonnees absolues : le rendu suit la resolution au lieu de deriver.
-    // Seule la zone de liste garde un calcul explicite, parce que son fond et
-    // sa ScrollLayer doivent partager exactement le meme rectangle.
-    const float kListTop = winSize.height - 106.f;
-    const float kListBot = 46.f;
-
-    const float listWidth   = std::min(420.f, winSize.width - 60.f);
-    const float listHeight  = std::max(60.f, kListTop - kListBot);
-    const float listCenterX = winSize.width / 2.f;
-    const float listCenterY = (kListTop + kListBot) / 2.f;
-    const float searchWidth = listWidth - 46.f;
+    const float listWidth  = std::min(470.f, winSize.width - 60.f);
+    const float listTop    = winSize.height - 96.f;
+    const float listBottom = 42.f;
 
     auto bg = CCSprite::create("GJ_gradientBG.png");
     bg->setScaleX(winSize.width / bg->getContentSize().width);
     bg->setScaleY(winSize.height / bg->getContentSize().height);
-    bg->setColor({ 0, 40, 80 });
+    bg->setColor({ 20, 48, 128 });
+    bg->setID("background"_spr);
     this->addChildAtPosition(bg, Anchor::Center, ccp(0.f, 0.f), false);
 
-    auto title = CCLabelBMFont::create("Impossible Levels List", "goldFont.fnt");
-    title->setAnchorPoint({ 0.5f, 1.f });
-    title->limitLabelWidth(winSize.width - 140.f, 0.8f, 0.3f);
-    this->addChildAtPosition(title, Anchor::Top, ccp(0.f, -12.f), false);
-    title->setZOrder(5);
-
-    // --- Menu plein ecran : ses enfants peuvent utiliser les memes ancres.
     auto menu = CCMenu::create();
     menu->setContentSize(winSize);
     menu->setPosition({ 0.f, 0.f });
     menu->setAnchorPoint({ 0.f, 0.f });
+    menu->setID("main-menu"_spr);
     addChild(menu, 5);
 
-    // Retour : en HAUT A GAUCHE et pointant vers la gauche, comme toutes les
-    // autres pages du jeu (il etait en bas et retourne vers la droite).
-    auto backSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_01_001.png");
-    backSpr->setScale(0.8f);
-    auto backBtn = CCMenuItemSpriteExtra::create(backSpr, this, menu_selector(ImpossibleLevelsLayer::onBack));
-    backBtn->setContentSize(backSpr->getScaledContentSize());
-    backSpr->setPosition(ccp(backBtn->getContentSize().width / 2.f,
-                             backBtn->getContentSize().height / 2.f));
-    menu->addChildAtPosition(backBtn, Anchor::TopLeft, ccp(24.f, -24.f));
+    setupHeader(menu, listWidth);
+    setupList(menu, listWidth, listTop, listBottom);
+    setupFooter(menu, listWidth);
 
-    // --- Onglets, espaces par un RowLayout.
-    m_tabMenu = CCMenu::create();
-    m_tabMenu->setContentSize({ listWidth, 28.f });
-    m_tabMenu->setLayout(
-        RowLayout::create()
-            ->setGap(12.f)
-            ->setAxisAlignment(AxisAlignment::Center)
-            ->setAutoScale(false)
-    );
-    this->addChildAtPosition(m_tabMenu, Anchor::Top, ccp(0.f, -46.f), false);
-    m_tabMenu->setZOrder(5);
-
-    struct TabDef { const char* label; ill::ListCategory cat; };
-    std::vector<TabDef> tabs = {
-        { "Tous", ill::ListCategory::All },
-        { "Nouveautes", ill::ListCategory::Recent }
-    };
-    for (auto& t : tabs) {
-        auto spr = ButtonSprite::create(t.label, "bigFont.fnt", "GJ_button_02.png", 0.8f);
-        spr->setScale(0.6f);
-        auto btn = CCMenuItemSpriteExtra::create(spr, this, menu_selector(ImpossibleLevelsLayer::onTab));
-        btn->setTag(static_cast<int>(t.cat));
-        spr->setCascadeColorEnabled(true);
-        m_tabMenu->addChild(btn);
-    }
-    m_tabMenu->updateLayout();
-    updateTabVisuals();
-
-    // --- Recherche + filtres.
-    m_searchInput = TextInput::create(searchWidth, "Rechercher un niveau ou createur...");
-    m_searchInput->setScale(0.8f);
-    // Chaque frappe reconstruisait 25 cellules et relancait autant de
-    // requetes de vignettes : on attend une courte pause avant de filtrer.
-    m_searchInput->setCallback([this](std::string const& text) {
-        m_pendingSearch = text;
-        this->unschedule(schedule_selector(ImpossibleLevelsLayer::onSearchDebounced));
-        this->scheduleOnce(schedule_selector(ImpossibleLevelsLayer::onSearchDebounced), 0.25f);
-    });
-    this->addChildAtPosition(m_searchInput, Anchor::Top, ccp(-20.f, -80.f), false);
-    m_searchInput->setZOrder(5);
-
-    auto filterSpr = CCSprite::createWithSpriteFrameName("GJ_optionsBtn_001.png");
-    filterSpr->setScale(0.6f);
-    auto filterBtn = CCMenuItemSpriteExtra::create(filterSpr, this, menu_selector(ImpossibleLevelsLayer::onFilters));
-    filterBtn->setContentSize(filterSpr->getScaledContentSize());
-    filterSpr->setPosition(ccp(filterBtn->getContentSize().width / 2.f,
-                               filterBtn->getContentSize().height / 2.f));
-    menu->addChildAtPosition(filterBtn, Anchor::Top, ccp(listWidth / 2.f - 14.f, -80.f));
-
-    // --- Liste : fond et ScrollLayer issus du MEME rectangle.
-    auto listBgSprite = cocos2d::extension::CCScale9Sprite::create("square02b_001.png");
-    listBgSprite->setContentSize({ listWidth + 8.f, listHeight + 8.f });
-    listBgSprite->setPosition({ listCenterX, listCenterY });
-    listBgSprite->setOpacity(90);
-    addChild(listBgSprite, 3);
-
-    m_scrollLayer = ScrollLayer::create({ listWidth, listHeight });
-    m_scrollLayer->setPosition({ listCenterX - listWidth / 2.f, kListBot });
-    addChild(m_scrollLayer, 4);
-
-    m_statusLabel = CCLabelBMFont::create("Chargement...", "bigFont.fnt");
-    m_statusLabel->setScale(0.5f);
-    m_statusLabel->setPosition({ listCenterX, listCenterY });
-    addChild(m_statusLabel, 6);
-
-    // --- Coin haut droit : rafraichir puis site web, empiles par un
-    //     RowLayout pour qu'ils ne se recouvrent jamais.
-    auto topRightMenu = CCMenu::create();
-    topRightMenu->setContentSize({ 150.f, 30.f });
-    topRightMenu->setAnchorPoint({ 1.f, 0.5f });
-    topRightMenu->setLayout(
-        RowLayout::create()
-            ->setGap(8.f)
-            ->setAxisAlignment(AxisAlignment::End)
-            ->setAutoScale(false)
-    );
-    this->addChildAtPosition(topRightMenu, Anchor::TopRight, ccp(-10.f, -24.f), false);
-    topRightMenu->setZOrder(5);
-
-    auto refreshSpr = CCSprite::createWithSpriteFrameName("GJ_updateBtn_001.png");
-    refreshSpr->setScale(0.6f);
-    topRightMenu->addChild(CCMenuItemSpriteExtra::create(refreshSpr, this, menu_selector(ImpossibleLevelsLayer::onRefresh)));
-
-    auto siteSpr = ButtonSprite::create("Site web", "goldFont.fnt", "GJ_button_04.png", 0.8f);
-    siteSpr->setScale(0.5f);
-    topRightMenu->addChild(CCMenuItemSpriteExtra::create(siteSpr, this, menu_selector(ImpossibleLevelsLayer::onOpenWebsite)));
-
-    topRightMenu->updateLayout();
-
-    // --- Barre du bas : tri (directement sur la page, plus seulement dans
-    //     le popup) a gauche, pagination au centre.
-    m_sortSprite = ButtonSprite::create(ill::sortModeName(m_sort), "goldFont.fnt", "GJ_button_02.png", 0.8f);
-    m_sortSprite->setScale(0.5f);
-    auto sortBtn = CCMenuItemSpriteExtra::create(m_sortSprite, this, menu_selector(ImpossibleLevelsLayer::onCycleSort));
-    sortBtn->setID("sort-button"_spr);
-    menu->addChildAtPosition(sortBtn, Anchor::BottomLeft,
-                             ccp(14.f + m_sortSprite->getScaledContentSize().width / 2.f, 22.f));
-
-    auto prevSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_03_001.png");
-    prevSpr->setScale(0.5f);
-    auto prevBtn = CCMenuItemSpriteExtra::create(prevSpr, this, menu_selector(ImpossibleLevelsLayer::onPrevPage));
-    prevBtn->setID("prev-page-button"_spr);
-    menu->addChildAtPosition(prevBtn, Anchor::Bottom, ccp(-98.f, 22.f));
-
-    auto nextSpr = CCSprite::createWithSpriteFrameName("GJ_arrow_03_001.png");
-    nextSpr->setScale(0.5f);
-    nextSpr->setFlipX(true);
-    auto nextBtn = CCMenuItemSpriteExtra::create(nextSpr, this, menu_selector(ImpossibleLevelsLayer::onNextPage));
-    nextBtn->setID("next-page-button"_spr);
-    menu->addChildAtPosition(nextBtn, Anchor::Bottom, ccp(98.f, 22.f));
-
-    m_pageLabel = CCLabelBMFont::create("", "chatFont.fnt");
-    m_pageLabel->setScale(0.5f);
-    m_pageLabel->setID("page-label"_spr);
-    this->addChildAtPosition(m_pageLabel, Anchor::Bottom, ccp(0.f, 22.f), false);
-    m_pageLabel->setZOrder(5);
-
-    // --- IDs, pour que les autres mods Geode puissent retrouver, deplacer ou
-    //     masquer nos noeuds comme sur n'importe quel ecran du jeu.
-    this->setID("ImpossibleLevelsLayer"_spr);
-    bg->setID("background"_spr);
-    title->setID("title"_spr);
-    menu->setID("main-menu"_spr);
-    backBtn->setID("back-button"_spr);
-    filterBtn->setID("filters-button"_spr);
-    m_tabMenu->setID("tab-menu"_spr);
-    m_searchInput->setID("search-input"_spr);
-    listBgSprite->setID("list-background"_spr);
-    m_scrollLayer->setID("level-list"_spr);
-    m_statusLabel->setID("status-label"_spr);
-    topRightMenu->setID("top-right-menu"_spr);
-
+    updateChrome();
     reloadData(false);
 
     setKeypadEnabled(true);
+    setKeyboardEnabled(true);
     return true;
 }
 
-void ImpossibleLevelsLayer::reloadData(bool forceNetwork) {
-    if (m_statusLabel) {
-        m_statusLabel->setString("Chargement...");
-        m_statusLabel->setVisible(true);
-    }
+void ImpossibleLevelsLayer::setupHeader(CCMenu* menu, float listWidth) {
+    auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-    // Le layer est retenu par Ref : la reponse peut arriver apres que
-    // l'utilisateur a quitte l'ecran -- l'API renvoie ~1,7 Mo et reloadData
-    // part des init(). Sans ca, `this` etait deja detruit.
-    geode::Ref<ImpossibleLevelsLayer> self = this;
-    ill::ImpossibleLevelsAPI::get()->fetchLevels(forceNetwork, [self](std::vector<ill::ImpossibleLevel> const& levels, bool success, std::string error) {
-        auto* me = self.data();
-        if (!me) return;
-        if (!success && levels.empty()) {
-            if (me->m_statusLabel) {
-                me->m_statusLabel->setString(fmt::format("Echec du chargement :\n{}", error).c_str());
-                me->m_statusLabel->setVisible(true);
-            }
+    auto title = label("Impossible Levels List", "goldFont.fnt", 0.65f, winSize.width - 170.f);
+    title->setID("title"_spr);
+    this->addChildAtPosition(title, Anchor::Top, ccp(0.f, -16.f), false);
+    title->setZOrder(5);
+
+    m_progressLabel = label("", "chatFont.fnt", 0.5f);
+    m_progressLabel->setColor(kMuted);
+    m_progressLabel->setID("progress-label"_spr);
+    this->addChildAtPosition(m_progressLabel, Anchor::Top, ccp(0.f, -33.f), false);
+    m_progressLabel->setZOrder(5);
+
+    auto backBtn = iconButton("GJ_arrow_01_001.png", 34.f, [this] { keyBackClicked(); });
+    backBtn->setID("back-button"_spr);
+    menu->addChildAtPosition(backBtn, Anchor::TopLeft, ccp(24.f, -24.f));
+
+    auto topRight = CCMenu::create();
+    topRight->setContentSize({ 110.f, 30.f });
+    topRight->setAnchorPoint({ 1.f, 0.5f });
+    topRight->setLayout(
+        RowLayout::create()->setGap(6.f)->setAxisAlignment(AxisAlignment::End)->setAutoScale(false));
+    topRight->setID("top-right-menu"_spr);
+    topRight->addChild(panelButton("Site web", { 58.f, 20.f }, kPanel, [] {
+        ill::ImpossibleLevelsAPI::openWebsite();
+    }).item);
+    topRight->addChild(iconButton("GJ_updateBtn_001.png", 28.f, [this] { reloadData(true); }));
+    topRight->updateLayout();
+    this->addChildAtPosition(topRight, Anchor::TopRight, ccp(-8.f, -22.f), false);
+    topRight->setZOrder(5);
+
+    auto tabMenu = CCMenu::create();
+    tabMenu->setContentSize({ listWidth, 24.f });
+    tabMenu->setLayout(
+        RowLayout::create()->setGap(6.f)->setAxisAlignment(AxisAlignment::Center)->setAutoScale(false));
+    tabMenu->setID("tab-menu"_spr);
+    const float tabWidth = (listWidth - 18.f) / 4.f;
+    for (size_t i = 0; i < m_tabs.size(); i++) {
+        auto category = static_cast<ListCategory>(i);
+        auto btn = panelButton(kTabNames[i], { tabWidth, 22.f }, kPanel, [this, category] { setCategory(category); });
+        btn.item->m_scaleMultiplier = 1.05f;
+        m_tabs[i] = { btn.background, btn.text };
+        tabMenu->addChild(btn.item);
+    }
+    tabMenu->updateLayout();
+    this->addChildAtPosition(tabMenu, Anchor::Top, ccp(0.f, -53.f), false);
+    tabMenu->setZOrder(5);
+
+    const float left = -listWidth / 2.f;
+    const float searchWidth = listWidth - 36.f;
+    m_searchInput = TextInput::create(searchWidth / 0.8f, "Nom, createur, ID, #rang ou @createur");
+    m_searchInput->setScale(0.8f);
+    if (!s_state.search.empty()) m_searchInput->setString(s_state.search);
+    // Courte pause avant de filtrer : chaque frappe reconstruisait la page.
+    m_searchInput->setCallback([this](std::string const& text) {
+        m_pendingSearch = text;
+        this->unschedule(schedule_selector(ImpossibleLevelsLayer::onSearchDebounced));
+        this->scheduleOnce(schedule_selector(ImpossibleLevelsLayer::onSearchDebounced), 0.2f);
+    });
+    m_searchInput->setID("search-input"_spr);
+    this->addChildAtPosition(m_searchInput, Anchor::Top, ccp(left + searchWidth / 2.f, -80.f), false);
+    m_searchInput->setZOrder(4);
+
+    m_clearSearchBtn = iconButton("GJ_deleteIcon_001.png", 16.f, [this] { setSearch(""); });
+    m_clearSearchBtn->setID("clear-search-button"_spr);
+    menu->addChildAtPosition(m_clearSearchBtn, Anchor::Top, ccp(left + searchWidth - 14.f, -80.f));
+
+    auto filterBtn = iconButton("GJ_filterIcon_001.png", 26.f, [this] { openFilters(); });
+    filterBtn->setID("filters-button"_spr);
+    menu->addChildAtPosition(filterBtn, Anchor::Top, ccp(-left - 15.f, -80.f));
+
+    m_filterBadgeBg = panel({ 14.f, 14.f }, kRed);
+    m_filterBadge = label("", "bigFont.fnt", 0.32f);
+    for (CCNode* node : { m_filterBadgeBg, static_cast<CCNode*>(m_filterBadge) }) {
+        this->addChildAtPosition(node, Anchor::Top, ccp(-left - 4.f, -71.f), false);
+        node->setZOrder(6);
+    }
+}
+
+void ImpossibleLevelsLayer::setupList(CCMenu* menu, float listWidth, float listTop, float listBottom) {
+    auto winSize = CCDirector::sharedDirector()->getWinSize();
+    const float listHeight = std::max(60.f, listTop - listBottom);
+    const CCPoint center { winSize.width / 2.f, (listTop + listBottom) / 2.f };
+
+    auto listBg = panel({ listWidth + 10.f, listHeight + 8.f }, kPanel, 190);
+    listBg->setPosition(center);
+    listBg->setID("list-background"_spr);
+    addChild(listBg, 3);
+
+    // Depuis Geode 6, ScrollLayer est ancre au centre.
+    m_scrollLayer = ScrollLayer::create({ listWidth, listHeight });
+    m_scrollLayer->setPosition(center);
+    m_scrollLayer->setID("level-list"_spr);
+    addChild(m_scrollLayer, 4);
+
+    auto scrollbar = Scrollbar::create(m_scrollLayer);
+    scrollbar->setPosition({ center.x + listWidth / 2.f + 12.f, center.y });
+    scrollbar->setID("scrollbar"_spr);
+    addChild(scrollbar, 4);
+    m_scrollbar = scrollbar;
+
+    auto spinner = LoadingSpinner::create(44.f);
+    spinner->setPosition(center);
+    addChild(spinner, 6);
+    m_spinner = spinner;
+
+    m_statusLabel = label("", "bigFont.fnt", 0.4f);
+    m_statusLabel->setAlignment(kCCTextAlignmentCenter);
+    m_statusLabel->setPosition({ center.x, center.y + 14.f });
+    m_statusLabel->setID("status-label"_spr);
+    addChild(m_statusLabel, 6);
+
+    auto addAction = [&](char const* text, std::function<void()> action) {
+        auto btn = panelButton(text, { 120.f, 24.f }, kAccent, std::move(action)).item;
+        btn->setPosition({ center.x, center.y - 22.f });
+        menu->addChild(btn);
+        return btn;
+    };
+    m_resetBtn = addAction("Tout afficher", [this] { resetFilters(); });
+    m_retryBtn = addAction("Reessayer", [this] { reloadData(true); });
+}
+
+void ImpossibleLevelsLayer::setupFooter(CCMenu* menu, float listWidth) {
+    const float left = -listWidth / 2.f;
+
+    auto sort = panelButton("", { 104.f, 22.f }, kPanel, [this] {
+        SortPopup::create(s_state.sort, [this](ill::SortMode mode) {
+            s_state.sort = mode;
+            s_state.page = 0;
+            refresh(false);
+        })->show();
+    });
+    m_sortLabel = sort.text;
+    sort.item->setID("sort-button"_spr);
+    menu->addChildAtPosition(sort.item, Anchor::Bottom, ccp(left + 52.f, 21.f));
+
+    auto arrow = [&](bool flip, float x, int delta, char const* id) {
+        auto btn = iconButton("GJ_arrow_03_001.png", 22.f, [this, delta] { setPage(s_state.page + delta); });
+        if (auto spr = btn->getNormalImage()->getChildByType<CCSprite>(0)) spr->setFlipX(flip);
+        btn->setID(id);
+        menu->addChildAtPosition(btn, Anchor::Bottom, ccp(x, 21.f));
+        return btn;
+    };
+    m_prevBtn = arrow(false, -56.f, -1, "prev-page-button"_spr);
+    m_nextBtn = arrow(true, 56.f, 1, "next-page-button"_spr);
+
+    auto page = panelButton("", { 84.f, 22.f }, kPanel, [this] {
+        if (m_pageCount <= 1) return;
+        PagePopup::create(m_pageCount, [this](int target) { setPage(target); })->show();
+    });
+    m_pageLabel = page.text;
+    m_pageLabel->setID("page-label"_spr);
+    page.item->setID("page-button"_spr);
+    menu->addChildAtPosition(page.item, Anchor::Bottom, ccp(0.f, 21.f));
+
+    auto random = panelButton("Au hasard", { 84.f, 22.f }, { 130, 66, 190 }, [this] { openRandom(); });
+    random.item->setID("random-button"_spr);
+    menu->addChildAtPosition(random.item, Anchor::Bottom, ccp(-left - 42.f, 21.f));
+}
+
+void ImpossibleLevelsLayer::reloadData(bool forceNetwork) {
+    if (m_loading) return;
+    m_loading = true;
+    m_error.clear();
+    updateChrome();
+
+    // Le layer est retenu : la reponse peut arriver apres la fermeture.
+    Ref<ImpossibleLevelsLayer> self = this;
+    ill::ImpossibleLevelsAPI::get()->fetchLevels(forceNetwork, [self, forceNetwork](auto const& result) {
+        self->m_loading = result.pending;
+        self->m_error = result.error;
+        bool hasData = !ill::ImpossibleLevelsAPI::get()->cached().empty();
+
+        if (!result.success && hasData) {
+            Notification::create(fmt::format("Liste non actualisee : {}", result.error), NotificationIcon::Warning)->show();
+            self->updateChrome();
             return;
         }
-        me->rebuildList();
+        if (result.success && !result.pending && forceNetwork) {
+            Notification::create("Liste a jour", NotificationIcon::Success)->show();
+        }
+        self->updateProgressLabel();
+        self->refresh(true);
     });
 }
 
-void ImpossibleLevelsLayer::rebuildList() {
-    if (!m_scrollLayer) return;
+void ImpossibleLevelsLayer::updateProgressLabel() {
+    auto const& levels = ill::ImpossibleLevelsAPI::get()->cached();
+    if (levels.empty()) return;
 
-    // NE PAS iterer les enfants en appelant removeFromParent() dessus :
-    // chaque suppression mute le CCArray pendant le parcours, ce qui faisait
-    // crasher le jeu (EXCEPTION_ACCESS_VIOLATION) des qu'on tapait dans la
-    // barre de recherche, la liste etant alors deja peuplee.
+    int completed = 0, started = 0;
+    for (auto const& lvl : levels) {
+        auto progress = ill::UserData::get()->progress(lvl->levelID);
+        if (progress.completed) completed++;
+        else if (progress.started()) started++;
+    }
+    m_progressLabel->setString(fmt::format(
+        "{} niveaux   |   {} reussi{}   |   {} en cours",
+        levels.size(), completed, completed > 1 ? "s" : "", started).c_str());
+}
+
+void ImpossibleLevelsLayer::refresh(bool keepScroll) {
+    m_results = ill::ImpossibleLevelsAPI::get()->filter(
+        s_state.category, s_state.search, s_state.filters, s_state.sort);
+
+    auto pageSize = std::max<int64_t>(1, Mod::get()->getSettingValue<int64_t>("page-size"));
+    m_pageCount = std::max(1, static_cast<int>((m_results.size() + pageSize - 1) / pageSize));
+    s_state.page = std::clamp(s_state.page, 0, m_pageCount - 1);
+
+    buildPage(keepScroll);
+    updateChrome();
+}
+
+void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
+    float scroll = 0.f;
+    if (keepScroll) scroll = m_built ? m_scrollLayer->getScrollFromTop() : s_state.scroll;
+
+    ill::ThumbnailCache::get()->dropQueued();
     m_scrollLayer->m_contentLayer->removeAllChildren();
 
-    int recentCount = static_cast<int>(Mod::get()->getSettingValue<int64_t>("recent-count"));
-    int pageSize = std::max(1, static_cast<int>(Mod::get()->getSettingValue<int64_t>("page-size")));
+    const auto pageSize = static_cast<size_t>(std::max<int64_t>(1, Mod::get()->getSettingValue<int64_t>("page-size")));
+    const float width = m_scrollLayer->getContentSize().width;
+    const float rowHeight = Mod::get()->getSettingValue<bool>("show-thumbnails") ? 50.f : 44.f;
 
-    float width = m_scrollLayer->getContentSize().width;
-    float y = 0.f;
-    // Hauteurs relevees depuis l'ajout des vignettes : une image 16:9 de
-    // 58 px de large fait 33 px de haut, illisible dans une ligne de 42.
-    float rowHeight = Mod::get()->getSettingValue<bool>("show-thumbnails") ? 50.f : 42.f;
-    float featuredHeight = Mod::get()->getSettingValue<bool>("show-thumbnails") ? 68.f : 60.f;
-
-    std::vector<ill::ImpossibleLevel> mainList = ill::ImpossibleLevelsAPI::get()->filter(
-        m_category, m_searchQuery, m_minRank, m_maxRank, m_sort
-    );
-
-    // La liste complete fait ~2100 niveaux : construire autant de cellules
-    // d'un coup fige le jeu. Elle est donc paginee -- tous les niveaux
-    // restent atteignables, contrairement au plafond qui coupait la liste.
-    const size_t total = mainList.size();
-    const int pageCount = std::max(1, static_cast<int>((total + pageSize - 1) / pageSize));
-    m_page = std::clamp(m_page, 0, pageCount - 1);
-
-    const size_t from = static_cast<size_t>(m_page) * static_cast<size_t>(pageSize);
-    const size_t to   = std::min(total, from + static_cast<size_t>(pageSize));
-    if (from < total) {
-        mainList = std::vector<ill::ImpossibleLevel>(mainList.begin() + from, mainList.begin() + to);
-    } else {
-        mainList.clear();
+    std::vector<CCNode*> nodes;
+    if (s_state.category == ListCategory::All && s_state.page == 0
+        && s_state.search.empty() && s_state.filters.activeCount() == 0) {
+        if (auto featured = createFeatured(width)) nodes.push_back(featured);
     }
 
-    if (m_pageLabel) {
-        m_pageLabel->setString(
-            fmt::format("Page {} / {}   -   {} niveaux", m_page + 1, pageCount, total).c_str());
+    ILLLevelCell::Callbacks callbacks {
+        [this](auto const& lvl) { openDetails(lvl); },
+        [this](auto const& lvl) { playLevel(lvl); },
+        [this](auto const&) { onFavoriteChanged(); },
+    };
+    const size_t from = static_cast<size_t>(s_state.page) * pageSize;
+    const size_t to = std::min(m_results.size(), from + pageSize);
+    for (size_t i = from; i < to; i++) {
+        nodes.push_back(ILLLevelCell::create(m_results[i], { width, rowHeight }, callbacks));
     }
 
-    // --- Bandeau "nouveautes" en tete de l'onglet Tous, seulement si aucune
-    //     recherche/filtre n'est actif.
-    bool showFeatured = (m_category == ill::ListCategory::All) && m_searchQuery.empty()
-                     && m_maxRank == 0 && m_page == 0;
+    float total = 4.f;
+    for (auto* node : nodes) total += node->getContentSize().height;
+    total = std::max(total, m_scrollLayer->getContentSize().height);
 
-    std::vector<cocos2d::CCNode*> cellsBottomToTop;
-
-    if (showFeatured) {
-        // Le bandeau montre toujours les derniers ajoutes en premier, quel
-        // que soit le tri choisi pour la liste principale.
-        auto recent = ill::ImpossibleLevelsAPI::get()->filter(
-            ill::ListCategory::Recent, "", 0, 0, ill::SortMode::RecentFirst);
-        if (!recent.empty()) {
-            auto header = CCLabelBMFont::create(
-                fmt::format("Derniers ajouts a la liste ({})", recentCount).c_str(), "goldFont.fnt");
-            header->setScale(0.5f);
-            header->setAnchorPoint({ 0.f, 0.5f });
-            cellsBottomToTop.push_back(header);
-            for (size_t i = 0; i < std::min<size_t>(5, recent.size()); i++) {
-                cellsBottomToTop.push_back(ILLLevelCell::create(
-                    recent[i], true, width, featuredHeight,
-                    [this](auto const& lvl) { requestPlayLevel(lvl); },
-                    [this](auto const& lvl) { requestOpenShowcase(lvl); }
-                ));
-            }
-
-            auto sep = CCLabelBMFont::create("Liste complete", "goldFont.fnt");
-            sep->setScale(0.5f);
-            sep->setAnchorPoint({ 0.f, 0.5f });
-            cellsBottomToTop.push_back(sep);
-        }
-    }
-
-    for (auto const& lvl : mainList) {
-        cellsBottomToTop.push_back(ILLLevelCell::create(
-            lvl, false, width, rowHeight,
-            [this](auto const& l) { requestPlayLevel(l); },
-            [this](auto const& l) { requestOpenShowcase(l); }
-        ));
-    }
-
-    // Place les elements de haut en bas dans le ScrollLayer (Y decroissant)
-    float totalHeight = 0.f;
-    for (auto* node : cellsBottomToTop) {
-        float h = rowHeight;
-        if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) h = 26.f;
-        else if (auto cell = typeinfo_cast<ILLLevelCell*>(node)) h = cell->getContentSize().height;
-        totalHeight += h;
-    }
-
-    y = totalHeight;
-    for (auto* node : cellsBottomToTop) {
-        float h = rowHeight;
-        bool isHeader = false;
-        if (auto label = typeinfo_cast<CCLabelBMFont*>(node)) { h = 26.f; isHeader = true; }
-        else if (auto cell = typeinfo_cast<ILLLevelCell*>(node)) h = cell->getContentSize().height;
-
-        y -= h;
-        // Les en-tetes sont ancres en (0, 0.5) : il faut les centrer dans
-        // leur emplacement, sinon la moitie basse deborde sur la cellule
-        // suivante (le titre de section apparaissait coupe).
-        node->setPosition({ isHeader ? 10.f : 0.f, isHeader ? y + h / 2.f : y });
+    float y = total - 2.f;
+    for (auto* node : nodes) {
+        y -= node->getContentSize().height;
+        node->setPosition({ 0.f, y });
         m_scrollLayer->m_contentLayer->addChild(node);
     }
+    m_scrollLayer->m_contentLayer->setContentSize({ width, total });
+    m_scrollLayer->scrollToFromTop(scroll);
 
-    m_scrollLayer->m_contentLayer->setContentSize({ width, std::max(totalHeight, m_scrollLayer->getContentSize().height) });
-    m_scrollLayer->scrollToTop();
+    if (m_scrollbar) m_scrollbar->setVisible(total > m_scrollLayer->getContentSize().height + 1.f);
+    m_built = m_built || !nodes.empty();
+}
 
-    if (m_statusLabel) {
-        m_statusLabel->setVisible(cellsBottomToTop.empty());
-        if (cellsBottomToTop.empty()) m_statusLabel->setString("Aucun niveau ne correspond a ta recherche/tes filtres.");
+CCNode* ImpossibleLevelsLayer::createFeatured(float width) {
+    auto recent = ill::ImpossibleLevelsAPI::get()->filter(
+        ListCategory::Recent, "", {}, ill::SortMode::RecentFirst);
+    if (recent.empty()) return nullptr;
+
+    const float cardHeight = 74.f;
+    const float gap = 6.f;
+    const size_t count = std::min<size_t>(3, recent.size());
+    const float cardWidth = (width - 12.f - gap * 2.f) / 3.f;
+
+    auto root = CCNode::create();
+    root->setContentSize({ width, cardHeight + 42.f });
+    root->setAnchorPoint({ 0.f, 0.f });
+
+    auto title = label("Derniers ajouts", "goldFont.fnt", 0.48f);
+    title->setAnchorPoint({ 0.f, 0.5f });
+    title->setPosition({ 8.f, cardHeight + 31.f });
+    root->addChild(title);
+
+    for (size_t i = 0; i < count; i++) {
+        auto card = ILLLevelCell::createCard(recent[i], { cardWidth, cardHeight },
+            [this](auto const& lvl) { openDetails(lvl); });
+        card->setPosition({ 6.f + cardWidth / 2.f + i * (cardWidth + gap), 20.f + cardHeight / 2.f });
+        root->addChild(card);
     }
+
+    auto section = label("Liste complete", "goldFont.fnt", 0.48f);
+    section->setAnchorPoint({ 0.f, 0.5f });
+    section->setPosition({ 8.f, 8.f });
+    root->addChild(section);
+    return root;
 }
 
-void ImpossibleLevelsLayer::onBack(cocos2d::CCObject*) {
-    CCDirector::sharedDirector()->popSceneWithTransition(0.4f, kPopTransitionFade);
-}
-
-// Echap sur PC / bouton retour sur mobile. setKeypadEnabled(true) etait deja
-// appele dans init(), mais rien ne recuperait l'evenement.
-void ImpossibleLevelsLayer::keyBackClicked() {
-    this->onBack(nullptr);
-}
-
-void ImpossibleLevelsLayer::onExit() {
-    // GameLevelManager garde un pointeur nu vers ce layer le temps de charger
-    // un niveau. Quitter l'ecran avant la reponse du serveur GD laissait le
-    // jeu appeler dans de la memoire liberee.
-    if (auto glm = GameLevelManager::sharedState()) {
-        if (glm->m_levelManagerDelegate == this) {
-            glm->m_levelManagerDelegate = nullptr;
-        }
+// Met a jour tout ce qui entoure la liste, sans la reconstruire.
+void ImpossibleLevelsLayer::updateChrome() {
+    for (size_t i = 0; i < m_tabs.size(); i++) {
+        bool active = i == static_cast<size_t>(s_state.category);
+        m_tabs[i].background->setColor(active ? kAccent : kPanel);
+        m_tabs[i].label->setColor(active ? ccWHITE : kMuted);
     }
-    CCLayer::onExit();
-}
 
-// Fleches gauche / droite pour changer de page.
-void ImpossibleLevelsLayer::keyDown(cocos2d::enumKeyCodes key, double repeatDelay) {
-    if (key == cocos2d::enumKeyCodes::KEY_Left)  { this->onPrevPage(nullptr); return; }
-    if (key == cocos2d::enumKeyCodes::KEY_Right) { this->onNextPage(nullptr); return; }
-    CCLayer::keyDown(key, repeatDelay);
-}
+    setText(m_sortLabel, fmt::format("Tri : {}", ill::sortModeName(s_state.sort)), 94.f, 0.34f);
+    setText(m_pageLabel, fmt::format("Page {} / {}", s_state.page + 1, m_pageCount), 74.f, 0.34f);
+    m_prevBtn->setVisible(s_state.page > 0);
+    m_nextBtn->setVisible(s_state.page + 1 < m_pageCount);
+    m_clearSearchBtn->setVisible(!s_state.search.empty());
 
-void ImpossibleLevelsLayer::onTab(cocos2d::CCObject* sender) {
-    auto btn = static_cast<CCMenuItemSpriteExtra*>(sender);
-    m_category = static_cast<ill::ListCategory>(btn->getTag());
-    m_page = 0;
-    updateTabVisuals();
-    rebuildList();
-}
+    int active = s_state.filters.activeCount();
+    m_filterBadge->setString(std::to_string(active).c_str());
+    m_filterBadge->setVisible(active > 0);
+    m_filterBadgeBg->setVisible(active > 0);
 
-// Rien ne distinguait l'onglet selectionne. On grise et on retrecit les
-// inactifs : deux signaux, pour ne pas dependre du seul cascade de couleur.
-void ImpossibleLevelsLayer::updateTabVisuals() {
-    if (!m_tabMenu) return;
-    for (auto* child : CCArrayExt<CCNode*>(m_tabMenu->getChildren())) {
-        bool active = child->getTag() == static_cast<int>(m_category);
-        child->setScale(active ? 1.f : 0.88f);
-        if (auto item = typeinfo_cast<CCMenuItemSpriteExtra*>(child)) {
-            item->setCascadeColorEnabled(true);
-            item->setColor(active ? ccColor3B{ 255, 255, 255 } : ccColor3B{ 125, 125, 135 });
-        }
+    bool hasData = !ill::ImpossibleLevelsAPI::get()->cached().empty();
+    bool empty = m_results.empty();
+    bool narrowed = active > 0 || !s_state.search.empty();
+
+    m_spinner->setVisible(m_loading && !hasData);
+    m_retryBtn->setVisible(!m_loading && !hasData);
+    m_resetBtn->setVisible(hasData && empty && narrowed);
+    m_statusLabel->setVisible(empty && !(m_loading && !hasData));
+
+    std::string status;
+    if (!hasData) {
+        status = fmt::format("Chargement impossible\n{}", m_error);
+    } else if (narrowed) {
+        status = "Aucun niveau ne correspond\na ta recherche ou a tes filtres";
+    } else if (s_state.category == ListCategory::Favorites) {
+        status = "Aucun favori pour l'instant\nTouche le coeur d'un niveau pour l'ajouter";
+    } else if (s_state.category == ListCategory::Progress) {
+        status = "Aucun niveau de la liste commence\nJoues-en un et il apparaitra ici";
+    } else {
+        status = "La liste est vide";
     }
-    m_tabMenu->updateLayout();
+    setText(m_statusLabel, status, m_scrollLayer->getContentSize().width - 30.f, 0.4f);
+}
+
+void ImpossibleLevelsLayer::setCategory(ListCategory category) {
+    if (s_state.category == category) {
+        m_scrollLayer->scrollToTop();
+        return;
+    }
+    s_state.category = category;
+    s_state.page = 0;
+    refresh(false);
+}
+
+void ImpossibleLevelsLayer::setPage(int page) {
+    page = std::clamp(page, 0, m_pageCount - 1);
+    if (page == s_state.page) return;
+    s_state.page = page;
+    buildPage(false);
+    updateChrome();
+}
+
+void ImpossibleLevelsLayer::setSearch(std::string const& text) {
+    this->unschedule(schedule_selector(ImpossibleLevelsLayer::onSearchDebounced));
+    m_searchInput->setString(text);
+    s_state.search = text;
+    s_state.page = 0;
+    refresh(false);
 }
 
 void ImpossibleLevelsLayer::onSearchDebounced(float) {
-    if (m_searchQuery == m_pendingSearch) return;
-    m_searchQuery = m_pendingSearch;
-    m_page = 0;
-    rebuildList();
+    if (s_state.search == m_pendingSearch) return;
+    s_state.search = m_pendingSearch;
+    s_state.page = 0;
+    refresh(false);
 }
 
-void ImpossibleLevelsLayer::onPrevPage(cocos2d::CCObject*) {
-    if (m_page > 0) {
-        m_page--;
-        rebuildList();
-    }
+void ImpossibleLevelsLayer::resetFilters() {
+    s_state.filters = {};
+    setSearch("");
 }
 
-void ImpossibleLevelsLayer::onNextPage(cocos2d::CCObject*) {
-    // rebuildList borne m_page au nombre de pages reel.
-    m_page++;
-    rebuildList();
-}
-
-void ImpossibleLevelsLayer::onCycleSort(cocos2d::CCObject*) {
-    int next = (static_cast<int>(m_sort) + 1) % static_cast<int>(ill::SortMode::COUNT);
-    m_sort = static_cast<ill::SortMode>(next);
-    if (m_sortSprite) m_sortSprite->setString(ill::sortModeName(m_sort));
-    m_page = 0;
-    rebuildList();
-}
-
-void ImpossibleLevelsLayer::onRefresh(cocos2d::CCObject*) {
-    reloadData(true);
-}
-
-void ImpossibleLevelsLayer::onFilters(cocos2d::CCObject*) {
-    FilterPopup::create(m_minRank, m_maxRank, m_sort,
-        [this](int minR, int maxR, ill::SortMode sort) {
-            applyFilters(minR, maxR, sort);
+void ImpossibleLevelsLayer::openFilters() {
+    FilterPopup::create(s_state.filters,
+        [this](ill::Filters const& filters) {
+            s_state.filters = filters;
+            s_state.page = 0;
+            refresh(false);
+        },
+        [](ill::Filters const& filters) {
+            return ill::ImpossibleLevelsAPI::get()->filter(
+                s_state.category, s_state.search, filters, ill::SortMode::Rank).size();
         })->show();
 }
 
-void ImpossibleLevelsLayer::applyFilters(int minRank, int maxRank, ill::SortMode sort) {
-    m_minRank = minRank;
-    m_maxRank = maxRank;
-    m_sort = sort;
-    if (m_sortSprite) m_sortSprite->setString(ill::sortModeName(m_sort));
-    m_page = 0;
-    rebuildList();
+void ImpossibleLevelsLayer::openRandom() {
+    if (m_results.empty()) {
+        Notification::create("Aucun niveau dans cette liste", NotificationIcon::Info)->show();
+        return;
+    }
+    static std::mt19937 s_random { std::random_device {}() };
+    std::uniform_int_distribution<size_t> pick(0, m_results.size() - 1);
+    openDetails(m_results[pick(s_random)]);
 }
 
-void ImpossibleLevelsLayer::onOpenWebsite(cocos2d::CCObject*) {
-    ill::ImpossibleLevelsAPI::openWebsite();
+void ImpossibleLevelsLayer::openDetails(ill::LevelPtr const& level) {
+    ill::LevelList list = m_results;
+    auto it = std::find_if(list.begin(), list.end(), [&](auto const& other) { return other->listId == level->listId; });
+    size_t index = 0;
+    if (it != list.end()) index = static_cast<size_t>(it - list.begin());
+    else list = { level };
+
+    auto popup = LevelDetailsPopup::create(std::move(list), index, {
+        [this](auto const& lvl) { playLevel(lvl); },
+        [this](auto const&) { onFavoriteChanged(); },
+        [this](std::string const& creator) {
+            s_state.filters = {};
+            s_state.category = ListCategory::All;
+            setSearch("@" + creator);
+        },
+    });
+    if (popup) popup->show();
 }
 
-void ImpossibleLevelsLayer::requestPlayLevel(ill::ImpossibleLevel const& level) {
-    m_pendingLoadLevelID = level.levelID;
-
-    Notification::create(fmt::format("Chargement du niveau {}...", level.levelID), NotificationIcon::Loading)->show();
-
-    auto glm = GameLevelManager::sharedState();
-    glm->m_levelManagerDelegate = this;
-
-    auto searchObj = GJSearchObject::create(SearchType::Search, std::to_string(level.levelID));
-    glm->getOnlineLevels(searchObj);
-}
-
-void ImpossibleLevelsLayer::requestOpenShowcase(ill::ImpossibleLevel const& level) {
-    // `showcaseLink` est renseigne pour 2274 des 2282 entrees de l'API.
-    if (!level.videoUrl.empty()) {
-        geode::utils::web::openLinkInBrowser(level.videoUrl);
-    } else {
-        Notification::create("Aucune video de showcase pour ce niveau.", NotificationIcon::Info)->show();
+void ImpossibleLevelsLayer::onFavoriteChanged() {
+    // Differe : l'appel vient d'un bouton de la ligne, qu'une reconstruction
+    // immediate detruirait pendant son propre clic.
+    if (s_state.category == ListCategory::Favorites) {
+        this->scheduleOnce(schedule_selector(ImpossibleLevelsLayer::onDeferredRefresh), 0.f);
+        return;
+    }
+    for (auto* node : CCArrayExt<CCNode*>(m_scrollLayer->m_contentLayer->getChildren())) {
+        if (auto* cell = typeinfo_cast<ILLLevelCell*>(node)) cell->updateFavorite();
     }
 }
 
-void ImpossibleLevelsLayer::loadLevelsFinished(cocos2d::CCArray* levels, char const* key, int) {
+void ImpossibleLevelsLayer::onDeferredRefresh(float) {
+    refresh(true);
+}
+
+void ImpossibleLevelsLayer::onEnter() {
+    CCLayer::onEnter();
+    // Retour d'un niveau : la progression a pu changer.
+    if (m_enteredOnce && !m_results.empty()) {
+        updateProgressLabel();
+        refresh(true);
+    }
+    m_enteredOnce = true;
+}
+
+void ImpossibleLevelsLayer::onExit() {
+    if (m_built) s_state.scroll = m_scrollLayer->getScrollFromTop();
+    saveState();
+    ill::ThumbnailCache::get()->dropQueued();
+
+    // GameLevelManager garde un pointeur nu vers ce layer pendant qu'il
+    // charge un niveau.
+    auto* glm = GameLevelManager::sharedState();
+    if (glm->m_levelManagerDelegate == this) glm->m_levelManagerDelegate = nullptr;
+    finishLoading();
+    CCLayer::onExit();
+}
+
+void ImpossibleLevelsLayer::keyBackClicked() {
+    CCDirector::sharedDirector()->popSceneWithTransition(0.4f, kPopTransitionFade);
+}
+
+void ImpossibleLevelsLayer::keyDown(enumKeyCodes key, double timestamp) {
+    auto* scene = CCScene::get();
+    bool popupOpen = scene && scene->getChildByType<FLAlertLayer>(0);
+    if (popupOpen || m_searchInput->isFocused()) return;
+
+    switch (key) {
+        case enumKeyCodes::KEY_Left:
+        case enumKeyCodes::KEY_ArrowLeft:
+            setPage(s_state.page - 1);
+            break;
+        case enumKeyCodes::KEY_Right:
+        case enumKeyCodes::KEY_ArrowRight:
+            setPage(s_state.page + 1);
+            break;
+        case enumKeyCodes::KEY_F5:
+            reloadData(true);
+            break;
+        default:
+            CCLayer::keyDown(key, timestamp);
+    }
+}
+
+void ImpossibleLevelsLayer::playLevel(ill::LevelPtr const& level) {
+    if (level->levelID <= 0) {
+        Notification::create("L'ID de ce niveau est inconnu", NotificationIcon::Error)->show();
+        return;
+    }
+
+    auto now = static_cast<long long>(std::time(nullptr));
+    if (m_pendingLoadLevelID != 0 && now - m_pendingSince < 8) return;
+
+    auto* glm = GameLevelManager::sharedState();
+    if (auto* saved = glm->getSavedLevel(level->levelID)) {
+        openLevelInfo(saved);
+        return;
+    }
+
+    finishLoading();
+    m_pendingLoadLevelID = level->levelID;
+    m_pendingSince = now;
+    m_loadingToast = Notification::create(fmt::format("Chargement de {}...", level->name), NotificationIcon::Loading, 8.f);
+    m_loadingToast->show();
+
+    glm->m_levelManagerDelegate = this;
+    glm->getOnlineLevels(GJSearchObject::create(SearchType::Search, std::to_string(level->levelID)));
+}
+
+void ImpossibleLevelsLayer::openLevelInfo(GJGameLevel* level) {
+    CCDirector::sharedDirector()->pushScene(
+        CCTransitionFade::create(0.5f, LevelInfoLayer::scene(level, false)));
+}
+
+void ImpossibleLevelsLayer::finishLoading() {
+    m_pendingLoadLevelID = 0;
+    if (m_loadingToast) {
+        m_loadingToast->hide();
+        m_loadingToast = nullptr;
+    }
+}
+
+void ImpossibleLevelsLayer::loadLevelsFinished(CCArray* levels, char const* key, int) {
     loadLevelsFinished(levels, key);
 }
 
@@ -483,29 +674,31 @@ void ImpossibleLevelsLayer::loadLevelsFailed(char const* key, int) {
     loadLevelsFailed(key);
 }
 
-void ImpossibleLevelsLayer::loadLevelsFinished(cocos2d::CCArray* levels, char const*) {
-    GameLevelManager::sharedState()->m_levelManagerDelegate = nullptr;
-
-    if (!levels || levels->count() == 0) {
-        Notification::create("Niveau introuvable sur les serveurs GD (a-t-il ete supprime ?).", NotificationIcon::Error)->show();
-        return;
-    }
+void ImpossibleLevelsLayer::loadLevelsFinished(CCArray* levels, char const*) {
+    if (m_pendingLoadLevelID == 0) return;
 
     GJGameLevel* found = nullptr;
-    for (auto lvl : CCArrayExt<GJGameLevel*>(levels)) {
-        if (lvl->m_levelID == m_pendingLoadLevelID) {
-            found = lvl;
-            break;
+    if (levels) {
+        for (auto* lvl : CCArrayExt<GJGameLevel*>(levels)) {
+            if (lvl->m_levelID.value() == m_pendingLoadLevelID) {
+                found = lvl;
+                break;
+            }
         }
     }
-    if (!found) found = static_cast<GJGameLevel*>(levels->objectAtIndex(0));
 
-    auto scene = CCScene::create();
-    scene->addChild(LevelInfoLayer::create(found, false));
-    CCDirector::sharedDirector()->pushScene(CCTransitionFade::create(0.5f, scene));
+    GameLevelManager::sharedState()->m_levelManagerDelegate = nullptr;
+    finishLoading();
+    if (found) {
+        openLevelInfo(found);
+    } else {
+        Notification::create("Niveau introuvable sur les serveurs GD", NotificationIcon::Error)->show();
+    }
 }
 
 void ImpossibleLevelsLayer::loadLevelsFailed(char const*) {
+    if (m_pendingLoadLevelID == 0) return;
     GameLevelManager::sharedState()->m_levelManagerDelegate = nullptr;
-    Notification::create("Impossible de recuperer ce niveau depuis les serveurs GD.", NotificationIcon::Error)->show();
+    finishLoading();
+    Notification::create("Les serveurs GD n'ont pas repondu", NotificationIcon::Error)->show();
 }
