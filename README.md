@@ -97,7 +97,7 @@ Le job `package` fusionne ensuite les quatre binaires en **un seul fichier
 dans l'onglet Actions, puis installable directement.
 
 La CI compile contre la version de Geode déclarée dans `mod.json`
-(`"geode": "5.10.1"`) grâce à `sdk: given` : bumper cette valeur suffit
+(`"geode": "6.0.0"`) grâce à `sdk: given` : bumper cette valeur suffit
 pour changer de SDK, la CI suit automatiquement.
 
 ### Publier une release
