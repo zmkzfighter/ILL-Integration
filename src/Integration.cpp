@@ -125,7 +125,7 @@ class $modify(ILLGameLevelCell, LevelCell) {
         CCPoint pos { m_compactView ? 50.f : 60.f, m_height - (m_compactView ? 12.f : 16.f) };
         if (auto name = m_mainLayer->getChildByID("level-name")) {
             auto box = name->boundingBox();
-            pos = { box.getMaxX() + 5.f, box.getMidY() };
+            pos = CCPoint { box.getMaxX() + 5.f, box.getMidY() };
         }
         pos.x = std::min(pos.x, m_width - 90.f - width);
         badge->setPosition(pos);
