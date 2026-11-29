@@ -1,5 +1,8 @@
 #include "LevelDetailsPopup.hpp"
 #include "CommunityPopup.hpp"
+#include "Explore.hpp"
+#include "Insights.hpp"
+#include "Lang.hpp"
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
 #include <Geode/utils/web.hpp>
@@ -15,7 +18,7 @@ namespace {
 
     std::string dateString(long long timestamp) {
         auto text = ill::formatDate(timestamp);
-        return text.empty() ? "inconnue" : text;
+        return text.empty() ? ill::T("inconnue", "unknown") : text;
     }
 
     void setUsable(CCMenuItemSpriteExtra* item, bool usable) {
@@ -49,7 +52,7 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         m_buttonMenu->addChildAtPosition(node, Anchor::BottomLeft, ccp(x, y));
     };
 
-    m_playBtn = addButton("Jouer", "GJ_button_01.png", 58.f, [this] {
+    m_playBtn = addButton(ill::T("Jouer", "Play"), "GJ_button_01.png", 58.f, [this] {
         auto current = level();
         auto play = m_callbacks.play;
         this->onClose(nullptr);
@@ -58,11 +61,11 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
     m_videoBtn = addButton("Video", "GJ_button_06.png", 148.f, [this] {
         web::openLinkInBrowser(level()->videoUrl);
     });
-    m_copyBtn = addButton("Copier ID", "GJ_button_04.png", 240.f, [this] {
+    m_copyBtn = addButton(ill::T("Copier ID", "Copy ID"), "GJ_button_04.png", 240.f, [this] {
         clipboard::write(std::to_string(level()->levelID));
-        Notification::create(fmt::format("ID {} copie !", level()->levelID), NotificationIcon::Success)->show();
+        Notification::create(fmt::format(fmt::runtime(ill::T("ID {} copie !", "ID {} copied!")), level()->levelID), NotificationIcon::Success)->show();
     });
-    m_creatorBtn = addButton("Createur", "GJ_button_02.png", 340.f, [this] {
+    m_creatorBtn = addButton(ill::T("Createur", "Creator"), "GJ_button_02.png", 340.f, [this] {
         auto name = level()->creator;
         auto creator = m_callbacks.creator;
         this->onClose(nullptr);
@@ -78,11 +81,38 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         m_star->setPosition({ 15.f, 15.f });
         starHolder->addChild(m_star);
     }
-    place(CCMenuItemExt::createSpriteExtra(starHolder, [this](auto*) {
+    const float starScale = m_star ? m_star->getScale() : 1.f;
+    place(CCMenuItemExt::createSpriteExtra(starHolder, [this, starHolder, starScale](auto*) {
         ill::UserData::get()->toggleFavorite(level()->listId);
         refresh();
+        if (m_star && ill::UserData::get()->isFavorite(level()->listId)) {
+            bounce(m_star, starScale, 1.45f);
+            burst(starHolder, { 15.f, 15.f }, kYellow, 8, 26.f, 0.3f);
+            playSound("gold01.ogg");
+        }
         if (m_callbacks.favorite) m_callbacks.favorite(level());
     }), kWidth - 24.f, kHeight - 22.f);
+
+    // Au-dessus de la vignette, qui est dans m_content.
+    m_mainLayer->reorderChild(m_buttonMenu, 2);
+    WeakRef<LevelDetailsPopup> weak = this;
+    auto lists = textButton(ill::T("+ Listes", "+ Lists"), { 52.f, 16.f }, kPanel, [this, weak] {
+        ill::explore::openListsFor(level(), [weak] {
+            auto self = weak.lock();
+            if (!self) return;
+            self->refresh();
+            if (self->m_callbacks.favorite) self->m_callbacks.favorite(self->level());
+        });
+    }, 0.26f);
+    lists->setID("lists-button"_spr);
+    place(lists, 20.f + 4.f + 26.f, 223.5f - 4.f - 8.f);
+    auto share = textButton(ill::T("Partager", "Share"), { 52.f, 16.f }, kPanel, [this] {
+        clipboard::write(ill::shareText(*level()));
+        Notification::create(ill::T("Resume copie : colle-le sur Discord !", "Summary copied: paste it on Discord!"),
+            NotificationIcon::Success)->show();
+    }, 0.26f);
+    share->setID("share-button"_spr);
+    place(share, 200.f - 4.f - 26.f, 223.5f - 4.f - 8.f);
 
     if (auto song = CCSprite::createWithSpriteFrameName("GJ_musicIcon_001.png")) {
         limitNodeSize(song, { 20.f, 20.f }, 2.f, 0.05f);
@@ -93,7 +123,7 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         place(m_songBtn, kWidth - 52.f, kHeight - 22.f);
     }
 
-    char const* tabNames[] = { "Infos", "Records", "Historique" };
+    char const* tabNames[] = { ill::T("Infos", "Info"), "Records", ill::T("Historique", "History") };
     for (size_t i = 0; i < m_tabs.size(); i++) {
         CCSize size { 54.f, 17.f };
         auto node = CCNode::create();
@@ -147,6 +177,8 @@ void LevelDetailsPopup::move(int delta) {
     if (next < 0 || next >= static_cast<int>(m_levels.size())) return;
     m_index = static_cast<size_t>(next);
     refresh();
+    // La fiche suivante arrive du cote de la fleche touchee.
+    slideIn(m_content, 0.f, 22.f * static_cast<float>(delta));
 }
 
 void LevelDetailsPopup::refresh() {
@@ -173,6 +205,18 @@ void LevelDetailsPopup::refresh() {
     thumb->load(true);
     m_content->addChild(thumb);
 
+    // Note perso en bandeau au bas de la vignette.
+    auto const& note = ill::UserData::get()->note(lvl.listId);
+    if (!note.empty()) {
+        auto strip = CCLayerColor::create({ 0, 0, 0, 170 }, thumbSize.width, 15.f);
+        strip->setPosition({ 20.f, 122.5f });
+        m_content->addChild(strip);
+        auto text = label(note, "chatFont.fnt", 0.5f, thumbSize.width - 10.f);
+        text->setColor(kYellow);
+        text->setPosition({ 110.f, 130.f });
+        m_content->addChild(text);
+    }
+
     auto bar = progressBar({ thumbSize.width, 8.f }, progress.percent, progress.completed ? kGreen : kAccent);
     bar->setPosition({ 20.f, 105.f });
     m_content->addChild(bar);
@@ -183,12 +227,14 @@ void LevelDetailsPopup::refresh() {
         m_content->addChild(mark);
     }
 
-    std::string state = "Pas encore essaye";
+    std::string state = ill::T("Pas encore essaye", "Not tried yet");
     bool aboveRecord = !progress.completed && lvl.recordPercent > 0.0 && progress.percent > lvl.recordPercent;
-    if (progress.completed)      state = "Niveau reussi !";
-    else if (aboveRecord)        state = fmt::format("{}% : au-dessus du record mondial !", progress.percent);
-    else if (progress.started()) state = fmt::format("Record {}%  -  entrainement {}%", progress.percent, progress.practice);
-    if (progress.attempts > 0 && !aboveRecord) state += fmt::format("  -  {} essais", progress.attempts);
+    if (progress.completed)      state = ill::T("Niveau reussi !", "Level completed!");
+    else if (aboveRecord)        state = fmt::format(fmt::runtime(ill::T("{}% : au-dessus du record mondial !", "{}%: above the world record!")), progress.percent);
+    else if (progress.started()) state = fmt::format(fmt::runtime(ill::T("Record {}%  -  entrainement {}%", "Best {}%  -  practice {}%")),
+                                         progress.percent, progress.practice);
+    if (progress.attempts > 0 && !aboveRecord) state += fmt::format(fmt::runtime(ill::T(progress.attempts > 1 ? "  -  {} essais" : "  -  {} essai",
+        progress.attempts != 1 ? "  -  {} attempts" : "  -  {} attempt")), progress.attempts);
     auto stateLabel = label(state, "bigFont.fnt", 0.3f, thumbSize.width);
     stateLabel->setPosition({ 110.f, 93.f });
     stateLabel->setColor(progress.completed ? kGreen : aboveRecord ? kYellow : kMuted);
@@ -241,33 +287,33 @@ void LevelDetailsPopup::refresh() {
 void LevelDetailsPopup::buildInfo() {
     auto const& lvl = *level();
 
-    auto rank = label(lvl.rank > 0 ? fmt::format("#{}", lvl.rank) : "Non classe", "bigFont.fnt", 0.55f, 80.f);
+    auto rank = label(lvl.rank > 0 ? fmt::format("#{}", lvl.rank) : ill::T("Non classe", "Unranked"), "bigFont.fnt", 0.55f, 80.f);
     rank->setAnchorPoint({ 0.f, 0.5f });
     rank->setColor(rankColor(lvl.rank));
     rank->setPosition({ 224.f, 193.f });
     m_content->addChild(rank);
 
-    auto creator = label(fmt::format("par {}", lvl.creator), "goldFont.fnt", 0.45f, 78.f);
+    auto creator = label(fmt::format(fmt::runtime(ill::T("par {}", "by {}")), lvl.creator), "goldFont.fnt", 0.45f, 78.f);
     creator->setAnchorPoint({ 1.f, 0.5f });
     creator->setPosition({ 376.f, 193.f });
     m_content->addChild(creator);
 
-    std::string record = "aucun";
+    std::string record = ill::T("aucun", "none");
     if (!lvl.records.empty()) {
         auto const& best = lvl.records.front();
         record = fmt::format("{} {}", best.runString(), best.player);
     }
     auto added = lvl.addedString();
     std::pair<char const*, std::string> rows[] = {
-        { "Statut",        lvl.cleared ? "Deja battu" : "Jamais battu" },
+        { ill::T("Monde", "World"), lvl.cleared ? ill::T("Deja battu", "Beaten") : ill::T("Jamais battu", "Never beaten") },
         { "Record",        record },
-        { "Points / note", fmt::format("{:.0f} / {:.1f}", lvl.points, lvl.rating) },
-        { "Duree",         lvl.lengthString().empty() ? "inconnue" : lvl.lengthString() },
-        { "FPS",           lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : "inconnu" },
-        { "ID",            lvl.levelID > 0 ? std::to_string(lvl.levelID) : "inconnu" },
-        { "Sortie",        dateString(lvl.publishedTimestamp) },
-        { "Ajout liste",   added.empty() ? dateString(lvl.addedTimestamp) : added },
-        { "Versions GD",   lvl.versions.empty() ? "non precise" : lvl.versions },
+        { ill::T("Points / note", "Points / rating"), fmt::format("{:.0f} / {:.1f}", lvl.points, lvl.rating) },
+        { ill::T("Duree", "Length"), lvl.lengthString().empty() ? ill::T("inconnue", "unknown") : lvl.lengthString() },
+        { "FPS",           lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : ill::T("inconnu", "unknown") },
+        { "ID",            lvl.levelID > 0 ? std::to_string(lvl.levelID) : ill::T("inconnu", "unknown") },
+        { ill::T("Sortie", "Released"), dateString(lvl.publishedTimestamp) },
+        { ill::T("Ajout liste", "Added"), added.empty() ? dateString(lvl.addedTimestamp) : added },
+        { ill::T("Versions GD", "GD versions"), lvl.versions.empty() ? ill::T("non precise", "not specified") : lvl.versions },
     };
     float y = 175.f;
     for (auto const& [title, value] : rows) {
@@ -301,24 +347,27 @@ void LevelDetailsPopup::buildRecords() {
         }));
         if (record.videoUrl.starts_with("http")) {
             RowSpec video;
-            video.title = "Voir la video de ce passage";
+            video.title = ill::T("Voir la video de ce passage", "Watch the video of this run");
             video.background = kPillDark;
             rows.push_back(listRow({ 164.f, 20.f }, video, [url = record.videoUrl] { web::openLinkInBrowser(url); }));
         }
     }
-    if (rows.empty()) fillListMessage(m_list, "Aucun record valide\nLa place est libre !");
-    else fillList(m_list, rows);
+    if (rows.empty()) fillListMessage(m_list, ill::T("Aucun record valide\nLa place est libre !", "No valid records\nThe spot is open!"));
+    else {
+        fillList(m_list, rows);
+        animateRows(m_list);
+    }
 }
 
 void LevelDetailsPopup::buildHistory() {
-    fillListMessage(m_list, "Chargement...");
+    fillListMessage(m_list, ill::T("Chargement...", "Loading..."));
     Ref<LevelDetailsPopup> self = this;
     auto listId = level()->listId;
     ill::ImpossibleLevelsAPI::get()->fetchRankHistory(listId, [self, listId](auto const& changes, std::string const& error) {
         // Entre-temps, l'onglet ou le niveau affiche a pu changer.
         if (!self->m_list || self->m_tab != Tab::History || self->level()->listId != listId) return;
         if (!error.empty()) {
-            fillListMessage(self->m_list, fmt::format("Historique indisponible\n{}", error));
+            fillListMessage(self->m_list, fmt::format(fmt::runtime(ill::T("Historique indisponible\n{}", "History unavailable\n{}")), error));
             return;
         }
         std::vector<CCNode*> rows;
@@ -331,8 +380,11 @@ void LevelDetailsPopup::buildHistory() {
             spec.valueColor = up ? kGreen : kRed;
             rows.push_back(listRow({ 164.f, 28.f }, spec, nullptr));
         }
-        if (rows.empty()) fillListMessage(self->m_list, "Aucun changement de rang");
-        else fillList(self->m_list, rows);
+        if (rows.empty()) fillListMessage(self->m_list, ill::T("Aucun changement de rang", "No rank changes"));
+        else {
+            fillList(self->m_list, rows);
+            animateRows(self->m_list);
+        }
     });
 }
 

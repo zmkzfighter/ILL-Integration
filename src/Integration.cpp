@@ -5,6 +5,8 @@
 #include <Geode/binding/GJGameLevel.hpp>
 #include <Geode/binding/LevelEditorLayer.hpp>
 #include <Geode/binding/PlayLayer.hpp>
+#include <Geode/binding/LevelCell.hpp>
+#include <Geode/modify/LevelCell.hpp>
 #include <Geode/modify/LevelInfoLayer.hpp>
 #include "ImpossibleLevelsLayer.hpp"
 #include "UIHelpers.hpp"
@@ -90,6 +92,44 @@ class $modify(ILLInfoLayer, LevelInfoLayer) {
         button->setID("rank-button"_spr);
         menu->addChild(button);
         menu->updateLayout();
+    }
+};
+
+// Rang ILL a cote du nom dans les listes de niveaux du jeu.
+class $modify(ILLGameLevelCell, LevelCell) {
+    static void onModify(auto& self) {
+        (void)self.setHookPriorityPost("LevelCell::loadFromLevel", Priority::Late);
+    }
+
+    void loadFromLevel(GJGameLevel* level) {
+        LevelCell::loadFromLevel(level);
+        if (!level || level->m_levelID.value() <= 0) return;
+        if (!Mod::get()->getSettingValue<bool>("level-cell-badge")) return;
+
+        WeakRef<ILLGameLevelCell> weak = this;
+        ImpossibleLevelsAPI::get()->ensureCached([weak, id = level->m_levelID.value()] {
+            if (auto self = weak.lock()) self->addRankBadge(id);
+        });
+    }
+
+    void addRankBadge(int levelID) {
+        auto level = ImpossibleLevelsAPI::get()->byGameID(levelID);
+        if (!level || !m_mainLayer || !m_level || m_level->m_levelID.value() != levelID) return;
+        if (auto old = m_mainLayer->getChildByID("rank-badge"_spr)) old->removeFromParent();
+
+        auto badge = pill(level->rank > 0 ? fmt::format("ILL #{}", level->rank) : "ILL", kPillDark, rankColor(level->rank));
+        badge->setID("rank-badge"_spr);
+        badge->setScale(m_compactView ? 0.7f : 0.85f);
+        const float width = badge->getContentSize().width * badge->getScale();
+
+        CCPoint pos { m_compactView ? 50.f : 60.f, m_height - (m_compactView ? 12.f : 16.f) };
+        if (auto name = m_mainLayer->getChildByID("level-name")) {
+            auto box = name->boundingBox();
+            pos = CCPoint { box.getMaxX() + 5.f, box.getMidY() };
+        }
+        pos.x = std::min(pos.x, m_width - 90.f - width);
+        badge->setPosition(pos);
+        m_mainLayer->addChild(badge, 5);
     }
 };
 

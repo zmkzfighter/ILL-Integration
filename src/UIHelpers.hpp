@@ -75,7 +75,36 @@ namespace ill::ui {
     // Etoile pleine si favori, eteinte sinon.
     void markFavorite(cocos2d::CCSprite* star, bool favorite);
 
-    // Barre de progression fine (0-100), ancree en bas a gauche.
-    cocos2d::CCNode* progressBar(cocos2d::CCSize const& size, int percent, cocos2d::ccColor3B color);
+    // Barre de progression fine (0-100), ancree en bas a gauche. `animate` :
+    // la barre se remplit apres `delay` secondes.
+    cocos2d::CCNode* progressBar(
+        cocos2d::CCSize const& size, int percent, cocos2d::ccColor3B color, bool animate = false, float delay = 0.f);
+
+    // Bouton texte sur fond arrondi.
+    CCMenuItemSpriteExtra* textButton(std::string const& text, cocos2d::CCSize const& size,
+        cocos2d::ccColor3B color, std::function<void()> action, float scale = 0.34f);
+    // Sprite du jeu ramene a `size`, nullptr si la frame n'existe pas.
+    cocos2d::CCSprite* frameSprite(char const* frame, float size);
+    // Liste defilante sur fond sombre, centree en x, entre `bottom` et `top`.
+    geode::ScrollLayer* addScrollList(cocos2d::CCNode* parent, float centerX, float width, float bottom, float top);
+
+    // --- Animations et sons
+
+    // Apparition avec rebond, jusqu'a l'echelle actuelle du noeud.
+    void popIn(cocos2d::CCNode* node, float delay = 0.f);
+    // Glisse depuis la droite jusqu'a sa position actuelle.
+    void slideIn(cocos2d::CCNode* node, float delay, float distance = 26.f);
+    // Rebond autour de `baseScale` (relance proprement s'il est deja en cours).
+    void bounce(cocos2d::CCNode* node, float baseScale, float peak = 1.3f);
+    // Fait defiler le texte de `from` a `to`, en ralentissant a la fin.
+    void countUp(cocos2d::CCLabelBMFont* label, double from, double to,
+        std::function<std::string(double)> format, float duration = 0.7f, float delay = 0.f);
+    // Gerbe d'etoiles qui partent du point `pos` de `parent`, puis disparaissent.
+    void burst(cocos2d::CCNode* parent, cocos2d::CCPoint pos, cocos2d::ccColor3B color,
+        int count = 12, float radius = 46.f, float scale = 0.45f);
+    // Son du jeu, si le reglage des sons du mod est actif.
+    void playSound(char const* file);
+    // Fait glisser les premieres lignes d'une liste remplie par fillList.
+    void animateRows(geode::ScrollLayer* list, size_t maxRows = 12);
 
 }

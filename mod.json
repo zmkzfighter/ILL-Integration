@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"id": "zmkzfighter.ill-integration",
 	"name": "ILL-Integration",
 	"developers": ["zmkzfighter"],
@@ -42,6 +42,13 @@
 			"type": "string",
 			"default": ""
 		},
+		"language": {
+			"name": "Langue / Language",
+			"description": "Langue de l'interface du mod. Automatique : langue du systeme si elle est connue, sinon anglais.\n\nInterface language. Auto: system language when known, English otherwise.",
+			"type": "string",
+			"default": "Auto",
+			"one-of": ["Auto", "Francais", "English"]
+		},
 		"show-level-button": {
 			"name": "Rang sur la page des niveaux",
 			"description": "Ajoute un bouton avec le rang Impossible Levels List sur la page des niveaux qui y figurent.",
@@ -54,6 +61,36 @@
 			"type": "keybind",
 			"default": "Ctrl+I",
 			"category": "universal"
+		},
+		"hud-enabled": {
+			"name": "Reperes en jeu",
+			"description": "Sur la barre de progression des niveaux de la liste : reperes fins de ton record perso (PB), du record mondial depuis 0 % (WR), de la roulette et du defi du jour, avec une courte animation quand tu les depasses. Rien n'apparait au centre de l'ecran.\n\nIn-game markers on the progress bar: personal best, world record from 0%, roulette and daily goal, with a short animation when you pass them.",
+			"type": "bool",
+			"default": true
+		},
+		"hud-death-info": {
+			"name": "Info a la mort",
+			"description": "A la mort, un court rappel sous la barre : ce qu'il manquait pour le record mondial, ou ce que tu as gagne sur ton record perso.\n\nOn death, a short note under the bar: how far the world record was, or how much you gained on your personal best.",
+			"type": "bool",
+			"default": true
+		},
+		"sounds": {
+			"name": "Sons du mod",
+			"description": "Sons du jeu joues quand tu depasses le record mondial, valides la roulette ou le defi du jour.\n\nGame sounds played when you beat the world record or complete the roulette or the daily challenge.",
+			"type": "bool",
+			"default": true
+		},
+		"pause-button": {
+			"name": "Bouton dans le menu pause",
+			"description": "Ajoute le rang du niveau dans le menu pause, pour ouvrir sa fiche sans quitter le niveau.\n\nAdds the level's rank to the pause menu, to open its page without leaving the level.",
+			"type": "bool",
+			"default": true
+		},
+		"level-cell-badge": {
+			"name": "Rang dans les listes du jeu",
+			"description": "Affiche le rang ILL a cote du nom des niveaux de la liste dans les recherches et listes de Geometry Dash.\n\nShows the ILL rank next to level names in Geometry Dash searches and lists.",
+			"type": "bool",
+			"default": false
 		},
 		"recent-count": {
 			"name": "Taille de l'onglet Nouveautes",
@@ -82,6 +119,12 @@
 			"description": "A garder par defaut. A changer uniquement si tu as redirige le mod Level Thumbnails vers un autre serveur, pour que les deux restent coherents.",
 			"type": "string",
 			"default": "https://levelthumbs.prevter.me"
+		},
+		"thumbnail-disk-cache": {
+			"name": "Vignettes hors ligne",
+			"description": "Garde les vignettes sur le disque pour les afficher sans connexion et plus vite. L'Explorer permet de precharger celles de tes favoris et de tes listes, ou de vider le cache.\n\nKeeps thumbnails on disk to show them offline and faster.",
+			"type": "bool",
+			"default": true
 		},
 		"cache-minutes": {
 			"name": "Duree du cache (minutes)",

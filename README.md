@@ -8,15 +8,15 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
 
 ## Ce qui est inclus
 
-- **Bouton dans l'écran "Rechercher un niveau"** (`LevelSearchLayer`), placé
-  automatiquement juste au-dessus du bouton retour en bas à gauche (repéré
-  via l'ID `back-button` que Geode assigne automatiquement).
+- **Bouton dans l'écran "Rechercher un niveau"** (`LevelSearchLayer`), ajouté
+  à la colonne de boutons de droite (`other-filter-menu`), dont le layout le
+  place sans recouvrir les autres boutons.
 - **Écran complet** avec :
   - Onglets **Tous / Nouveautés / Favoris / Ma progression**.
   - **Recherche** par nom, créateur, ID, `#rang` ou `@créateur`.
-  - **Filtres** : rang, jamais battu / déjà battu, FPS, durée, avec / sans
-    record, tags, jouables seulement, masquer mes réussites — avec le nombre
-    de niveaux en direct.
+  - **Filtres** : rang, monde (jamais battu / déjà battu par quelqu'un),
+    jouables, FPS, durée, avec / sans record, tags, ta progression (pas joués /
+    en cours / réussis, cumulables) — avec le nombre de niveaux en direct.
   - **Paliers** de la liste : en-têtes colorés, avancement personnel par
     palier, accès direct.
   - **Communauté** : classement des joueurs (avec ta place), derniers records,
@@ -30,6 +30,31 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
   - Annonce des nouveaux niveaux depuis ta dernière visite.
   - Onglet, tri et filtres mémorisés ; position conservée au retour d'un niveau.
   - Clavier : flèches pour changer de page ou de fiche, F5 pour actualiser.
+- **En jeu** (1.2), sans rien poser au milieu de l'écran :
+  - Repères sur la barre de progression : record perso (PB), record mondial
+    (WR), objectif du défi du jour et de la roulette.
+  - Record perso battu : étoiles, compteur « PB +N% » sous le pourcentage.
+    Près du record mondial, son repère pulse ; dépassé, la barre passe à l'or
+    avec un court bandeau sous la barre.
+  - À la mort : l'écart avec le record mondial ou le gain sur le record perso.
+  - Bouton ILL (logo + rang) dans le menu pause, bandeau de rang à la fin du
+    niveau.
+- **Explorer** (1.2), onglet doré à côté de « Ma progression » :
+  - **Défi du jour** : un niveau par jour, objectif adapté à ton record, série.
+  - **Objectifs** suggérés d'après ta sauvegarde (record mondial à portée,
+    tags que tu joues, etc.).
+  - **Roulette** : manches de plus en plus dures sur un palier choisi.
+  - **Profil** : points estimés, place estimée, tags préférés, avancement par
+    palier. **Comparer** deux joueurs record par record.
+  - **Listes perso** et **notes** par niveau, affichées dans l'onglet Favoris.
+  - **Suivi** : ce qui a bougé sur tes favoris et tes listes depuis ta
+    dernière visite.
+  - **Hors ligne** : vignettes gardées sur le disque, préchargement.
+- Fiche du niveau : boutons **Listes** et **Partager** (résumé prêt à coller sur
+  Discord), note perso sur la vignette.
+- Option (désactivée par défaut) : rang ILL à côté du nom dans les listes de
+  niveaux du jeu.
+- Interface en **français ou anglais** (réglage « Langue », auto par défaut).
 
 ## Intégration aux autres mods
 
