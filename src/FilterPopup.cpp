@@ -39,8 +39,8 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
     addTitle("Rang", 218.f);
     m_minInput = TextInput::create(64.f, "Min");
     m_maxInput = TextInput::create(64.f, "Max");
-    for (auto [input, value, x] : { std::tuple { m_minInput, filters.minRank, 110.f },
-                                    std::tuple { m_maxInput, filters.maxRank, 192.f } }) {
+    for (auto [input, value, x] : { std::tuple { m_minInput, filters.minRank, 106.f },
+                                    std::tuple { m_maxInput, filters.maxRank, 174.f } }) {
         input->setCommonFilter(CommonFilter::Uint);
         input->setMaxCharCount(5);
         input->setScale(0.8f);
@@ -49,9 +49,9 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
         m_mainLayer->addChildAtPosition(input, Anchor::BottomLeft, ccp(x, 218.f));
     }
     auto dash = label("a", "bigFont.fnt", 0.35f);
-    m_mainLayer->addChildAtPosition(dash, Anchor::BottomLeft, ccp(151.f, 218.f));
+    m_mainLayer->addChildAtPosition(dash, Anchor::BottomLeft, ccp(140.f, 218.f));
 
-    float x = 236.f;
+    float x = 208.f;
     for (int top : { 10, 100, 500 }) {
         x = addChip(fmt::format("Top {}", top), x, 218.f,
             [this, top] { return m_filters.minRank <= 1 && m_filters.maxRank == top; },

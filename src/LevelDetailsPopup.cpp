@@ -69,19 +69,16 @@ bool LevelDetailsPopup::init(ill::LevelList levels, size_t index, Callbacks call
         if (creator) creator(name);
     });
 
-    auto hearts = CCNode::create();
-    hearts->setContentSize({ 30.f, 30.f });
-    hearts->setAnchorPoint({ 0.5f, 0.5f });
-    for (auto [frame, slot] : { std::pair { "gj_heartOn_001.png", &m_heartOn },
-                                std::pair { "gj_heartOff_001.png", &m_heartOff } }) {
-        auto spr = CCSprite::createWithSpriteFrameName(frame);
-        if (!spr) continue;
-        limitNodeSize(spr, { 24.f, 24.f }, 2.f, 0.05f);
-        spr->setPosition({ 15.f, 15.f });
-        hearts->addChild(spr);
-        *slot = spr;
+    auto starHolder = CCNode::create();
+    starHolder->setContentSize({ 30.f, 30.f });
+    starHolder->setAnchorPoint({ 0.5f, 0.5f });
+    m_star = CCSprite::createWithSpriteFrameName("GJ_starsIcon_001.png");
+    if (m_star) {
+        limitNodeSize(m_star, { 24.f, 24.f }, 2.f, 0.05f);
+        m_star->setPosition({ 15.f, 15.f });
+        starHolder->addChild(m_star);
     }
-    place(CCMenuItemExt::createSpriteExtra(hearts, [this](auto*) {
+    place(CCMenuItemExt::createSpriteExtra(starHolder, [this](auto*) {
         ill::UserData::get()->toggleFavorite(level()->listId);
         refresh();
         if (m_callbacks.favorite) m_callbacks.favorite(level());
@@ -198,9 +195,7 @@ void LevelDetailsPopup::refresh() {
         y -= 14.5f;
     }
 
-    bool favorite = ill::UserData::get()->isFavorite(lvl.listId);
-    if (m_heartOn)  m_heartOn->setVisible(favorite);
-    if (m_heartOff) m_heartOff->setVisible(!favorite);
+    if (m_star) markFavorite(m_star, ill::UserData::get()->isFavorite(lvl.listId));
 
     m_prevBtn->setVisible(m_index > 0);
     m_nextBtn->setVisible(m_index + 1 < m_levels.size());

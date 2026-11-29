@@ -20,8 +20,7 @@ protected:
     Callbacks m_callbacks;
 
     cocos2d::CCNode* m_content = nullptr;
-    cocos2d::CCSprite* m_heartOn = nullptr;
-    cocos2d::CCSprite* m_heartOff = nullptr;
+    cocos2d::CCSprite* m_star = nullptr;
     CCMenuItemSpriteExtra* m_prevBtn = nullptr;
     CCMenuItemSpriteExtra* m_nextBtn = nullptr;
     CCMenuItemSpriteExtra* m_playBtn = nullptr;

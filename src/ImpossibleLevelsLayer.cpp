@@ -119,7 +119,7 @@ bool ImpossibleLevelsLayer::init() {
 
     auto winSize = CCDirector::sharedDirector()->getWinSize();
     const float listWidth  = std::min(470.f, winSize.width - 60.f);
-    const float listTop    = winSize.height - 96.f;
+    const float listTop    = winSize.height - 101.f;
     const float listBottom = 42.f;
 
     auto bg = CCSprite::create("GJ_gradientBG.png");
@@ -371,7 +371,7 @@ void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
 
     const auto pageSize = static_cast<size_t>(std::max<int64_t>(1, Mod::get()->getSettingValue<int64_t>("page-size")));
     const float width = m_scrollLayer->getContentSize().width;
-    const float rowHeight = Mod::get()->getSettingValue<bool>("show-thumbnails") ? 50.f : 44.f;
+    const float rowHeight = Mod::get()->getSettingValue<bool>("show-thumbnails") ? 46.f : 42.f;
 
     std::vector<CCNode*> nodes;
     if (s_state.category == ListCategory::All && s_state.page == 0
@@ -474,7 +474,7 @@ void ImpossibleLevelsLayer::updateChrome() {
     } else if (narrowed) {
         status = "Aucun niveau ne correspond\na ta recherche ou a tes filtres";
     } else if (s_state.category == ListCategory::Favorites) {
-        status = "Aucun favori pour l'instant\nTouche le coeur d'un niveau pour l'ajouter";
+        status = "Aucun favori pour l'instant\nTouche l'etoile d'un niveau pour l'ajouter";
     } else if (s_state.category == ListCategory::Progress) {
         status = "Aucun niveau de la liste commence\nJoues-en un et il apparaitra ici";
     } else {

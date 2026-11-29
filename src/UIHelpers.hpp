@@ -45,6 +45,9 @@ namespace ill::ui {
         void load();
     };
 
+    // Etoile pleine si favori, eteinte sinon.
+    void markFavorite(cocos2d::CCSprite* star, bool favorite);
+
     // Barre de progression fine (0-100), ancree en bas a gauche.
     cocos2d::CCNode* progressBar(cocos2d::CCSize const& size, int percent, cocos2d::ccColor3B color);
 

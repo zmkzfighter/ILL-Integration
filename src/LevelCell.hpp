@@ -5,7 +5,7 @@
 #include "ImpossibleLevelsAPI.hpp"
 #include "UIHelpers.hpp"
 
-// Une ligne de la liste. Toucher la ligne ouvre la fiche du niveau ; le coeur
+// Une ligne de la liste. Toucher la ligne ouvre la fiche du niveau ; l'etoile
 // et le bouton Jouer sont a droite, hors de cette zone.
 class ILLLevelCell : public cocos2d::CCNode {
 public:
@@ -21,8 +21,7 @@ protected:
     ill::LevelPtr m_level;
     Callbacks m_callbacks;
     ill::ui::Thumbnail* m_thumbnail = nullptr;
-    cocos2d::CCSprite* m_heartOn = nullptr;
-    cocos2d::CCSprite* m_heartOff = nullptr;
+    cocos2d::CCSprite* m_star = nullptr;
 
     bool init(ill::LevelPtr level, cocos2d::CCSize const& size, Callbacks callbacks);
     cocos2d::CCNode* createContent(cocos2d::CCSize const& size, bool completed, int percent);

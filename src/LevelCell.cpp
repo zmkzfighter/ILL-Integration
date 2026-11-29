@@ -70,18 +70,16 @@ bool ILLLevelCell::init(ill::LevelPtr level, CCSize const& size, Callbacks callb
     open->setID("open-button"_spr);
     addChild(open);
 
-    m_heartOn  = icon("gj_heartOn_001.png", 20.f);
-    m_heartOff = icon("gj_heartOff_001.png", 20.f);
-    if (m_heartOff) m_heartOff->setOpacity(150);
-    auto heart = Button::createWithNode(iconHolder(28.f, { m_heartOn, m_heartOff }), [this](Button*) {
+    m_star = icon("GJ_starsIcon_001.png", 20.f);
+    auto star = Button::createWithNode(iconHolder(28.f, { m_star }), [this](Button*) {
         ill::UserData::get()->toggleFavorite(m_level->listId);
         updateFavorite();
         if (m_callbacks.favorite) m_callbacks.favorite(m_level);
     });
-    heart->setPosition({ size.width - 60.f, size.height / 2.f });
-    makeScrollFriendly(heart);
-    heart->setID("favorite-button"_spr);
-    addChild(heart);
+    star->setPosition({ size.width - 60.f, size.height / 2.f });
+    makeScrollFriendly(star);
+    star->setID("favorite-button"_spr);
+    addChild(star);
     updateFavorite();
 
     bool playable = m_level->levelID > 0;
@@ -148,7 +146,7 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
 
     if (completed)                pills.push_back({ "Reussi", { 46, 150, 80 }, ccWHITE });
     else if (percent > 0)         pills.push_back({ fmt::format("{}%", percent), { 40, 96, 190 }, ccWHITE });
-    if (!m_level->cleared)        pills.push_back({ "Jamais battu", { 150, 40, 56 }, { 255, 224, 224 } });
+    if (!m_level->cleared && !completed) pills.push_back({ "Jamais battu", { 150, 40, 56 }, { 255, 224, 224 } });
     if (auto added = m_level->addedString(); !added.empty())
         pills.push_back({ added, { 196, 140, 30 }, ccWHITE });
     if (auto len = m_level->lengthString(); !len.empty())
@@ -167,8 +165,7 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
 
 void ILLLevelCell::updateFavorite() {
     bool favorite = ill::UserData::get()->isFavorite(m_level->listId);
-    if (m_heartOn)  m_heartOn->setVisible(favorite);
-    if (m_heartOff) m_heartOff->setVisible(!favorite);
+    if (m_star) markFavorite(m_star, favorite);
 }
 
 void ILLLevelCell::setVisible(bool visible) {

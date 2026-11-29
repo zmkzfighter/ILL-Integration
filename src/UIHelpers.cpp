@@ -55,6 +55,11 @@ namespace ill::ui {
         return node;
     }
 
+    void markFavorite(CCSprite* star, bool favorite) {
+        star->setColor(favorite ? ccWHITE : ccColor3B { 70, 76, 100 });
+        star->setOpacity(favorite ? 255 : 200);
+    }
+
     CCNode* progressBar(CCSize const& size, int percent, ccColor3B color) {
         auto node = CCNode::create();
         node->setContentSize(size);
