@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "1.2.2",
+	"version": "1.2.3",
 	"id": "zmkzfighter.ill-integration",
 	"name": "ILL-Integration",
 	"developers": ["zmkzfighter"],
@@ -30,6 +30,17 @@
 		}
 	},
 	"settings": {
+		"update": {
+			"name": "Mise a jour / Update",
+			"description": "Compare ta version a la derniere release GitHub du mod et l'installe en un clic. Redemarre le jeu pour l'activer.\n\nCompares your version with the mod's latest GitHub release and installs it in one click. Restart the game to apply it.",
+			"type": "custom:update-button"
+		},
+		"update-check": {
+			"name": "Notifier les mises a jour",
+			"description": "Au menu principal, un bandeau signale une nouvelle version, avec un bouton vers la page du mod dans Geode et un bouton pour l'installer.\n\nOn the main menu, a banner announces a new version, with a button to the mod's Geode page and one to install it.",
+			"type": "bool",
+			"default": true
+		},
 		"api-base-url": {
 			"name": "URL de base de l'API",
 			"description": "Change ceci uniquement si l'API d'impossiblelevels.com change d'adresse.",

@@ -57,6 +57,10 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
 - Option (désactivée par défaut) : rang ILL à côté du nom dans les listes de
   niveaux du jeu.
 - Interface en **français ou anglais** (réglage « Langue », auto par défaut).
+- **Mises à jour** (1.2.3) : au menu principal, un bandeau annonce une
+  nouvelle release GitHub, avec **Infos** (page du mod dans Geode) et
+  **Installer**. Dans les réglages Geode du mod, le bouton « Mise à jour »
+  vérifie et installe en un clic ; un redémarrage du jeu l'active.
 
 ## Intégration aux autres mods
 

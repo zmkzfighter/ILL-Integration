@@ -2,6 +2,7 @@
 #include "Lang.hpp"
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
+#include <Geode/ui/Button.hpp>
 #include <Geode/utils/web.hpp>
 #include <algorithm>
 #include <optional>
@@ -270,6 +271,94 @@ bool PlayerPopup::init(std::string const& player, LevelDetailsPopup::Callbacks c
     return true;
 }
 
+namespace {
+    constexpr float kTierRowHeight = 38.f;
+
+    struct TierRowSpec {
+        std::string name;
+        std::string detail;
+        ccColor3B color;
+        int total = 0;
+        int completed = 0;
+        bool active = false;
+    };
+
+    // Ligne de palier : bande de couleur, nom, rangs, compteur et jauge.
+    CCNode* tierRow(TierRowSpec const& spec, std::function<void()> action) {
+        CCSize size { kListWidth, kTierRowHeight };
+        float h = size.height;
+        auto root = CCNode::create();
+        root->setContentSize(size);
+        root->setAnchorPoint({ 0.5f, 0.5f });
+
+        if (spec.active) {
+            auto ring = panel({ size.width - 2.f, h - 1.f }, kAccent, 255);
+            ring->setPosition(size / 2.f);
+            root->addChild(ring, -2);
+        }
+        auto bg = panel({ size.width - 4.f, h - 3.f }, spec.active ? ccColor3B { 44, 62, 116 } : kRow, spec.active ? 255 : 215);
+        bg->setPosition(size / 2.f);
+        root->addChild(bg, -1);
+
+        auto bar = CCLayerColor::create({ spec.color.r, spec.color.g, spec.color.b, 255 }, 4.f, h - 14.f);
+        bar->setPosition({ 9.f, 7.f });
+        root->addChild(bar);
+
+        constexpr float gauge = 78.f;
+        float right = size.width - 12.f;
+        bool done = spec.total > 0 && spec.completed >= spec.total;
+        auto count = label(fmt::format("{} / {}", spec.completed, spec.total), "bigFont.fnt", 0.32f, gauge);
+        count->setColor(done ? kYellow : spec.completed > 0 ? kGreen : kMuted);
+        count->setAnchorPoint({ 1.f, 0.5f });
+        count->setPosition({ right, h * 0.66f });
+        root->addChild(count);
+
+        auto track = CCLayerColor::create({ 0, 0, 0, 120 }, gauge, 4.f);
+        track->setPosition({ right - gauge, h * 0.28f - 2.f });
+        root->addChild(track);
+        float ratio = spec.total > 0 ? static_cast<float>(spec.completed) / static_cast<float>(spec.total) : 0.f;
+        if (ratio > 0.f) {
+            auto fill = CCLayerColor::create({ spec.color.r, spec.color.g, spec.color.b, 255 }, std::max(2.f, gauge * ratio), 4.f);
+            fill->setPosition(track->getPosition());
+            root->addChild(fill);
+        }
+        auto percent = label(fmt::format("{}%", spec.total > 0 ? spec.completed * 100 / spec.total : 0), "bigFont.fnt", 0.22f);
+        percent->setColor(kMuted);
+        percent->setAnchorPoint({ 1.f, 0.5f });
+        percent->setPosition({ right - gauge - 5.f, h * 0.28f });
+        root->addChild(percent);
+
+        float left = 21.f;
+        float textWidth = right - gauge - 40.f - left;
+        auto title = label(spec.name, "bigFont.fnt", 0.36f, textWidth - (spec.active ? 44.f : 0.f));
+        title->setAnchorPoint({ 0.f, 0.5f });
+        title->setPosition({ left, h * 0.66f });
+        root->addChild(title);
+        if (spec.active) {
+            auto tag = pill(ill::T("ACTIF", "ACTIVE"), kAccent, ccWHITE);
+            tag->setPosition({ left + title->getScaledContentSize().width + 6.f, h * 0.66f });
+            root->addChild(tag);
+        }
+        auto detail = label(spec.detail, "chatFont.fnt", 0.44f, textWidth);
+        detail->setColor(kMuted);
+        detail->setAnchorPoint({ 0.f, 0.5f });
+        detail->setPosition({ left, h * 0.28f });
+        root->addChild(detail);
+
+        auto holder = CCNode::create();
+        holder->setContentSize(size);
+        auto button = Button::createWithNode(root, [action = std::move(action)](Button*) {
+            if (action) action();
+        });
+        button->setPosition(size / 2.f);
+        button->setScaleMultiplier(0.98f);
+        button->setSwallowTouches(false);
+        button->setDragCancelDistance(10.f);
+        holder->addChild(button);
+        return holder;
+    }
+}
+
 // --- TierPopup
 
 TierPopup* TierPopup::create(SelectCallback select, int activeFirstRank) {
@@ -291,23 +380,16 @@ bool TierPopup::init(SelectCallback select, int activeFirstRank) {
     auto list = addList(m_mainLayer, 20.f, kHeight - 42.f);
     std::vector<CCNode*> rows;
     CCNode* activeRow = nullptr;
-    auto addRow = [&](RowSpec spec, ccColor3B color, bool active, std::optional<ill::Tier> tier) {
-        if (active) spec.background = { 58, 88, 160 };
-        auto row = listRow({ kListWidth, 32.f }, spec, [this, select, tier] {
-            // Differe : fermer ici detruirait la ligne pendant son clic.
-            queueInMainThread([self = Ref<TierPopup>(this), select, tier] {
-                self->onClose(nullptr);
-                if (select) select(tier ? &*tier : nullptr);
-            });
+    auto choose = [this, select](std::optional<ill::Tier> tier) {
+        // Differe : fermer ici detruirait la ligne pendant son clic.
+        queueInMainThread([self = Ref<TierPopup>(this), select, tier] {
+            self->onClose(nullptr);
+            if (select) select(tier ? &*tier : nullptr);
         });
-        // Bord clair : les paliers sombres restent visibles sur la ligne.
-        auto edge = CCLayerColor::create({ 255, 255, 255, 60 }, 5.f, 24.f);
-        edge->setPosition({ 3.f, 4.f });
-        row->addChild(edge, 2);
-        auto strip = CCLayerColor::create({ color.r, color.g, color.b, 255 }, 3.f, 22.f);
-        strip->setPosition({ 4.f, 5.f });
-        row->addChild(strip, 3);
-        if (active) activeRow = row;
+    };
+    auto add = [&](TierRowSpec const& spec, std::optional<ill::Tier> tier) {
+        auto row = tierRow(spec, [choose, tier] { choose(tier); });
+        if (spec.active) activeRow = row;
         rows.push_back(row);
     };
     auto countIn = [api](int first, int last) {
@@ -322,21 +404,15 @@ bool TierPopup::init(SelectCallback select, int activeFirstRank) {
 
     if (!api->tiers().empty()) {
         auto [total, completed] = countIn(0, 0);
-        RowSpec spec;
-        spec.title = ill::T("Toute la liste", "Whole list");
-        spec.subtitle = ill::T("Retirer le filtre de palier", "Clear the tier filter");
-        spec.value = fmt::format("{} / {}", completed, total);
-        spec.valueColor = completed > 0 ? kGreen : kMuted;
-        addRow(spec, kAccent, activeFirstRank <= 0, std::nullopt);
+        add({ ill::T("Toute la liste", "Whole list"),
+            fmt::format(fmt::runtime(ill::T("{} niveaux  -  sans filtre de palier", "{} levels  -  no tier filter")), total),
+            kAccent, total, completed, activeFirstRank <= 0 }, std::nullopt);
     }
     for (auto const& tier : api->tiers()) {
         auto [total, completed] = countIn(tier.firstRank, tier.lastRank);
-        RowSpec spec;
-        spec.title = tier.name;
-        spec.subtitle = fmt::format(fmt::runtime(ill::T("Rangs {} a {}", "Ranks {} to {}")), tier.firstRank, tier.lastRank);
-        spec.value = fmt::format("{} / {}", completed, total);
-        spec.valueColor = completed > 0 ? kGreen : kMuted;
-        addRow(spec, tier.color, tier.firstRank == activeFirstRank, tier);
+        add({ tier.name,
+            fmt::format(fmt::runtime(ill::T("Rangs {} a {}  -  {} niveaux", "Ranks {} to {}  -  {} levels")), tier.firstRank, tier.lastRank, total),
+            tier.color, total, completed, tier.firstRank == activeFirstRank }, tier);
     }
     if (rows.empty()) fillListMessage(list, ill::T("Paliers pas encore charges\nActualise la liste", "Tiers not loaded yet\nRefresh the list"));
     else {
@@ -346,7 +422,7 @@ bool TierPopup::init(SelectCallback select, int activeFirstRank) {
             // Palier actif sous le haut de la vue, une ligne de marge au-dessus.
             float view = list->getContentSize().height;
             float total = list->m_contentLayer->getContentSize().height;
-            float y = view - 34.f - activeRow->getPositionY() - activeRow->getContentSize().height;
+            float y = view - kTierRowHeight - activeRow->getPositionY() - activeRow->getContentSize().height;
             list->m_contentLayer->setPositionY(std::clamp(y, view - total, 0.f));
         }
     }
