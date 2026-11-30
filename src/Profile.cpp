@@ -235,7 +235,8 @@ namespace ill::explore {
                 m_summary->setColor(color);
             }
 
-            // Amis GD : la liste deja chargee par le jeu, sinon une requete.
+            // Amis GD : getUserList repond tout de suite si le jeu a deja la
+            // liste. getStoredUserList n'existe pas sur macOS.
             void showFriends() {
                 m_duelShown = false;
                 setSummary(T("Laisse le champ de gauche vide pour utiliser ta sauvegarde",
@@ -246,10 +247,6 @@ namespace ill::explore {
                     return;
                 }
                 auto* glm = GameLevelManager::sharedState();
-                if (auto stored = glm->getStoredUserList(UserListType::Friends)) {
-                    fillFriends(stored);
-                    return;
-                }
                 fillListMessage(m_list, T("Chargement de tes amis...", "Loading your friends..."));
                 if (m_friendsRequested) return;
                 m_friendsRequested = true;
