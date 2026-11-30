@@ -60,7 +60,10 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
 - **Mises à jour** (1.2.3) : au menu principal, un bandeau annonce une
   nouvelle release GitHub, avec **Infos** (page du mod dans Geode) et
   **Installer**. Dans les réglages Geode du mod, le bouton « Mise à jour »
-  vérifie et installe en un clic ; un redémarrage du jeu l'active.
+  vérifie et installe en un clic ; un redémarrage du jeu l'active. Dans la
+  liste des mods Geode, la mise à jour apparaît aussi comme celles de
+  l'index : bouton rond sur la ligne du mod, bouton **Update** dans sa fiche,
+  et bandeau **Update All** (qui l'inclut avec les autres mods).
 
 ## Intégration aux autres mods
 

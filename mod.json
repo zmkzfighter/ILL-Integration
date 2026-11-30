@@ -37,7 +37,7 @@
 		},
 		"update-check": {
 			"name": "Notifier les mises a jour",
-			"description": "Au menu principal, un bandeau signale une nouvelle version, avec un bouton vers la page du mod dans Geode et un bouton pour l'installer.\n\nOn the main menu, a banner announces a new version, with a button to the mod's Geode page and one to install it.",
+			"description": "Au menu principal, un bandeau signale une nouvelle version, avec un bouton vers la page du mod dans Geode et un bouton pour l'installer. Elle apparait aussi sur les boutons Update et Update All de la liste des mods Geode.\n\nOn the main menu, a banner announces a new version, with a button to the mod's Geode page and one to install it. It also shows up on the Update and Update All buttons of the Geode mods list.",
 			"type": "bool",
 			"default": true
 		},
