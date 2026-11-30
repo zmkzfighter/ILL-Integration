@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Geode/Geode.hpp>
+#include <Geode/ui/Label.hpp>
 #include <Geode/ui/ScrollLayer.hpp>
 #include <functional>
 #include <string>
@@ -66,6 +67,7 @@ namespace ill::ui {
     // Une couleur, ou un degrade lettre par lettre ; eclaircit les teintes
     // trop sombres pour les fonds du mod.
     void colorLetters(cocos2d::CCLabelBMFont* label, std::vector<cocos2d::ccColor3B> const& colors);
+    void colorLetters(geode::Label* label, std::vector<cocos2d::ccColor3B> const& colors);
 
     // Ligne de liste tactile, qui laisse defiler la liste qui la contient.
     cocos2d::CCNode* listRow(cocos2d::CCSize const& size, RowSpec const& spec, std::function<void()> action);

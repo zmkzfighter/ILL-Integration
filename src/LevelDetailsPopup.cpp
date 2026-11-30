@@ -461,7 +461,7 @@ void LevelDetailsPopup::fillInfo() {
     add(ill::T("Ajout liste", "Added"), added.empty() ? dateString(lvl.addedTimestamp) : added);
     auto top = api->topThen(lvl);
     if (top.listId > 0 && !top.name.empty()) {
-        add(ill::T("Top 1 a sa sortie", "Top 1 then"), top.name, [callbacks = m_callbacks, id = top.listId] {
+        add(ill::T("Top 1 alors", "Top 1 then"), top.name, [callbacks = m_callbacks, id = top.listId] {
             if (auto ptr = ill::ImpossibleLevelsAPI::get()->byListID(id)) {
                 if (auto popup = LevelDetailsPopup::create({ ptr }, 0, callbacks)) popup->show();
             }
@@ -479,11 +479,11 @@ void LevelDetailsPopup::fillInfo() {
     for (int id : lvl.tags) {
         if (auto* tag = api->tag(id)) (tag->difficulty ? difficulty : tag->annotation ? notes : others).push_back(*tag);
     }
+    // Un tag par ligne : une liste jointe devenait illisible.
     auto tagRow = [&](std::string const& title, std::vector<ill::Tag> const& tags) {
-        if (tags.empty()) return;
-        std::string names;
-        for (auto const& tag : tags) names += (names.empty() ? "" : ", ") + tag.name;
-        add(title, names, [title, tags] { showTags(title, tags); });
+        for (size_t i = 0; i < tags.size(); i++) {
+            add(i == 0 ? title : "", tags[i].name, [title, tags] { showTags(title, tags); });
+        }
     };
     tagRow(ill::T("Difficulte", "Difficulty"), difficulty);
     tagRow("Annotations", notes);
