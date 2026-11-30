@@ -1,16 +1,27 @@
 #include "Lang.hpp"
 #include "UIHelpers.hpp"
 #include <Geode/binding/ButtonSprite.hpp>
+#include <Geode/binding/CCMenuItemSpriteExtra.hpp>
+#include <Geode/binding/CCMenuItemToggler.hpp>
+#include <Geode/binding/MultilineBitmapFont.hpp>
+#include <Geode/binding/TextArea.hpp>
 #include <Geode/loader/Dirs.hpp>
 #include <Geode/loader/SettingV3.hpp>
 #include <Geode/modify/MenuLayer.hpp>
 #include <Geode/ui/GeodeUI.hpp>
+#include <Geode/ui/IconButtonSprite.hpp>
+#include <Geode/ui/Label.hpp>
+#include <Geode/ui/NineSlice.hpp>
+#include <Geode/ui/ScrollLayer.hpp>
+#include <Geode/ui/Style.hpp>
+#include <Geode/utils/ColorProvider.hpp>
 #include <Geode/utils/async.hpp>
 #include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
 #include <arc/future/Future.hpp>
 #include <asp/fs/fs.hpp>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -299,6 +310,266 @@ namespace ill::updater {
             banner->runAction(CCEaseBackOut::create(CCMoveTo::create(0.45f, { win.width / 2.f, win.height - 6.f })));
         }
 
+        // --- Boutons Update / Update All de la liste des mods de Geode
+        // Geode ne connait que les mises a jour de son index : on branche la
+        // notre sur ses propres boutons, via les IDs de noeuds de son UI.
+
+        bool offersUpdate() {
+            return s_state == State::Available || s_state == State::InstallFailed;
+        }
+
+        bool hasNews() {
+            return offersUpdate() || s_state == State::Installing || s_state == State::Installed;
+        }
+
+        class UpdateTarget : public CCObject {
+        public:
+            static UpdateTarget* get() {
+                static UpdateTarget* s_target = new UpdateTarget();
+                return s_target;
+            }
+            void onUpdate(CCObject*) {
+                install();
+            }
+        };
+
+        void setButtonText(CCNode* sprite, char const* text) {
+            if (auto icon = typeinfo_cast<IconButtonSprite*>(sprite)) icon->setString(text);
+        }
+
+        void applyPopup(CCNode* popup) {
+            auto button = typeinfo_cast<CCMenuItemSpriteExtra*>(popup->getChildByIDRecursive("update-button"));
+            if (!button || !button->getParent()) return;
+            bool show = offersUpdate();
+            if (show) button->setTarget(UpdateTarget::get(), menu_selector(UpdateTarget::onUpdate));
+            button->setVisible(show);
+            // Comme Geode : avec trois boutons, Enable et Uninstall passent en icone seule.
+            auto enable = typeinfo_cast<CCMenuItemToggler*>(popup->getChildByIDRecursive("enable-button"));
+            auto uninstall = typeinfo_cast<CCMenuItemSpriteExtra*>(popup->getChildByIDRecursive("uninstall-button"));
+            if (enable && uninstall && enable->isVisible() && uninstall->isVisible()) {
+                setButtonText(enable->m_onButton->getNormalImage(), show ? "" : "Disable");
+                setButtonText(enable->m_offButton->getNormalImage(), show ? "" : "Enable");
+                setButtonText(uninstall->getNormalImage(), show ? "" : "Uninstall");
+                enable->updateSprite();
+                uninstall->updateSprite();
+            }
+            button->getParent()->updateLayout();
+        }
+
+        void applyItem(CCNode* item) {
+            auto button = typeinfo_cast<CCMenuItemSpriteExtra*>(item->getChildByIDRecursive("update-button"));
+            if (!button || !button->getParent()) return;
+            bool show = offersUpdate();
+            if (show) button->setTarget(UpdateTarget::get(), menu_selector(UpdateTarget::onUpdate));
+            button->setVisible(show);
+            button->getParent()->updateLayout();
+
+            auto version = typeinfo_cast<geode::Label*>(item->getChildByIDRecursive("version-label"));
+            if (!version) return;
+            auto text = fmt::format("v{} -> v{}", current(), s_latest);
+            if (s_state == State::Installed) text += fmt::format(" ({})", T("redemarrer", "restart"));
+            version->setText(text);
+            version->setColor(ColorProvider::get()->color3b("geode.loader/mod-list-version-label-updates-available"));
+            if (auto parent = version->getParent()) parent->updateLayout();
+            if (auto bg = typeinfo_cast<NineSlice*>(item->getChildByID("bg"))) {
+                bg->setColor(ColorProvider::get()->color3b("geode.loader/mod-list-version-bg-updates-available"));
+                bg->setOpacity(isGeodeTheme() ? 25 : 90);
+            }
+        }
+
+        // Reprend ModList::updateTopContainer (prive) : sans ca, le bandeau
+        // qu'on rend visible recouvrirait le haut de la liste.
+        void relayoutModList(CCNode* list) {
+            auto top = list->getChildByID("top-container");
+            ScrollLayer* scroll = nullptr;
+            for (auto child : CCArrayExt<CCNode*>(list->getChildren())) {
+                if ((scroll = typeinfo_cast<ScrollLayer*>(child))) break;
+            }
+            if (!top || !scroll) return;
+            top->updateLayout();
+            auto content = scroll->m_contentLayer;
+            float area = content->getContentHeight() - scroll->getContentHeight();
+            float old = area > 0.f ? content->getPositionY() / area : -1.f;
+            scroll->setContentHeight(top->getContentHeight() > 0.f
+                ? list->getContentHeight() - top->getContentHeight() - 2.5f
+                : list->getContentHeight());
+            content->updateLayout();
+            if (content->getContentHeight() < scroll->getContentHeight()) {
+                float diff = scroll->getContentHeight() - content->getContentHeight();
+                content->setContentHeight(scroll->getContentHeight());
+                for (auto child : CCArrayExt<CCNode*>(content->getChildren())) {
+                    child->setPositionY(child->getPositionY() + diff);
+                }
+            }
+            content->setPositionY((content->getContentHeight() - scroll->getContentHeight()) * old);
+            list->updateLayout();
+        }
+
+        enum class Host { Popup, Item, List };
+
+        class GeodeHook : public CCNode {
+        protected:
+            Host m_host = Host::Item;
+            std::optional<State> m_seen;
+            // Bandeau "Update All" : Geode l'affiche lui-meme s'il a ses propres
+            // mises a jour, sinon c'est nous qui le montrons.
+            bool m_geodeOwns = false;
+            bool m_forced = false;
+            bool m_geodeUpdates = false;
+            CCNode* m_ownLabel = nullptr;
+            std::string m_text;
+            CCObject* m_originalTarget = nullptr;
+            SEL_MenuHandler m_originalSelector = nullptr;
+
+            void tick(float) {
+                // Le resultat de Geode peut arriver a tout moment pour le bandeau.
+                if (m_host == Host::List || m_seen != s_state) this->apply();
+            }
+
+            void onUpdateAll(CCObject* sender) {
+                if (m_geodeUpdates && m_originalTarget && m_originalSelector) (m_originalTarget->*m_originalSelector)(sender);
+                install();
+            }
+
+            void applyList(CCNode* list) {
+                auto container = list->getChildByIDRecursive("update-all-container");
+                auto button = typeinfo_cast<CCMenuItemSpriteExtra*>(list->getChildByIDRecursive("update-all-button"));
+                auto label = typeinfo_cast<::TextArea*>(list->getChildByIDRecursive("update-count-label"));
+                auto toggle = list->getChildByIDRecursive("toggle-updates-only-button");
+                if (!container || !button || !label || !button->getParent()) return;
+
+                // Geode a ecrit son propre resultat par-dessus le notre.
+                if (m_forced && label->m_label != m_ownLabel) {
+                    m_forced = false;
+                    m_text.clear();
+                }
+                if (!m_forced && container->isVisible()) m_geodeOwns = true;
+
+                bool changed = false;
+                // Geode recree le bouton quand il recoit ses resultats : on le reprend.
+                if (button->m_pListener != this) {
+                    m_originalTarget = button->m_pListener;
+                    m_originalSelector = button->m_pfnSelector;
+                    // Bouton cache par Geode = seulement des mods obsoletes, rien a mettre a jour.
+                    m_geodeUpdates = m_geodeOwns && button->isVisible();
+                    button->setTarget(this, menu_selector(GeodeHook::onUpdateAll));
+                    changed = true;
+                }
+                if (!m_geodeOwns && !container->isVisible()) {
+                    container->setVisible(true);
+                    m_forced = true;
+                    relayoutModList(list);
+                }
+
+                std::string text;
+                std::string buttonText = m_geodeUpdates ? T("Tout mettre a jour", "Update All") : "";
+                if (s_state == State::Installing) {
+                    text = fmt::format(fmt::runtime(T("Telechargement d'ILL-Integration {}...", "Downloading ILL-Integration {}...")), s_latest);
+                } else if (s_state == State::Installed) {
+                    text = fmt::format(fmt::runtime(m_geodeUpdates
+                        ? T("ILL-Integration {} installee, redemarre apres les autres", "ILL-Integration {} installed, restart after the others")
+                        : T("ILL-Integration {} installee : redemarre le jeu", "ILL-Integration {} installed: restart the game")), s_latest);
+                } else if (m_geodeUpdates) {
+                    text = fmt::format(fmt::runtime(T("Mises a jour disponibles, dont <cg>ILL-Integration {}</c> !",
+                        "Updates available, including <cg>ILL-Integration {}</c>!")), s_latest);
+                } else if (s_state == State::InstallFailed) {
+                    text = T("Echec de la mise a jour d'ILL-Integration", "ILL-Integration update failed");
+                } else {
+                    text = fmt::format(fmt::runtime(T("Mise a jour disponible : <cg>ILL-Integration {}</c>",
+                        "Update available: <cg>ILL-Integration {}</c>")), s_latest);
+                }
+
+                // Geode garde la main sur son bouton s'il a ses propres mises a jour ;
+                // sinon une seule mise a jour : icone seule, comme Geode.
+                bool show = m_geodeUpdates || offersUpdate();
+                if (button->isVisible() != show) {
+                    button->setVisible(show);
+                    changed = true;
+                }
+                if (auto icon = typeinfo_cast<IconButtonSprite*>(button->getNormalImage())) {
+                    auto shown = icon->getString();
+                    if (buttonText != (shown ? shown : "")) {
+                        icon->setString(buttonText.c_str());
+                        button->updateSprite();
+                        changed = true;
+                    }
+                }
+                // Le filtre "Show Update" de Geode ne connait pas notre mod.
+                if (toggle && toggle->isVisible() == m_forced) {
+                    toggle->setVisible(!m_forced);
+                    changed = true;
+                }
+
+                if (text != m_text) {
+                    label->setString(text);
+                    m_text = text;
+                    m_ownLabel = label->m_label;
+                }
+                if (changed) button->getParent()->updateLayout();
+            }
+
+        public:
+            static void attach(CCNode* host, Host kind) {
+                auto hook = typeinfo_cast<GeodeHook*>(host->getChildByID("ill-update-hook"));
+                if (!hook) {
+                    hook = new GeodeHook();
+                    hook->init();
+                    hook->autorelease();
+                    hook->m_host = kind;
+                    hook->setID("ill-update-hook");
+                    host->addChild(hook);
+                    hook->schedule(schedule_selector(GeodeHook::tick), 0.25f);
+                }
+                hook->apply();
+            }
+
+            void apply() {
+                m_seen = s_state;
+                auto host = this->getParent();
+                if (!host || !hasNews()) return;
+                switch (m_host) {
+                    case Host::Popup: applyPopup(host); break;
+                    case Host::Item: applyItem(host); break;
+                    case Host::List: applyList(host); break;
+                }
+            }
+        };
+
+        bool watching() {
+            if (s_state == State::UpToDate || s_state == State::CheckFailed) return false;
+            if (s_state == State::Idle && !Mod::get()->getSettingValue<bool>("update-check")) return false;
+            check();
+            return true;
+        }
+
+        void attachList(CCNode* item) {
+            for (auto node = item->getParent(); node; node = node->getParent()) {
+                if (node->getID() != "ModList") continue;
+                // Seule la liste des mods installes a un bandeau "Update All".
+                if (node->getChildByIDRecursive("update-all-container")) GeodeHook::attach(node, Host::List);
+                return;
+            }
+        }
+
+        void onGeodePopup(FLAlertLayer* popup, std::string_view modID) {
+            if (modID != Mod::get()->getID().view() || !watching()) return;
+            GeodeHook::attach(popup, Host::Popup);
+        }
+
+        void onGeodeItem(CCNode* item, std::string_view modID) {
+            if (!watching()) return;
+            if (modID == Mod::get()->getID().view()) GeodeHook::attach(item, Host::Item);
+            if (item->getParent()) {
+                attachList(item);
+                return;
+            }
+            // Evenement envoye pendant l'init de la ligne, avant son ajout a la liste.
+            WeakRef<CCNode> weak = item;
+            queueInMainThread([weak] {
+                if (auto node = weak.lock()) attachList(node);
+            });
+        }
+
         // --- Bouton dans les reglages Geode du mod
 
         class UpdateSetting : public SettingV3 {
@@ -403,6 +674,14 @@ namespace ill::updater {
 
 $execute {
     (void)Mod::get()->registerCustomSettingType("update-button", &ill::updater::UpdateSetting::parse);
+    ModPopupUIEvent().listen([](FLAlertLayer* popup, std::string_view modID, std::optional<Mod*>) {
+        ill::updater::onGeodePopup(popup, modID);
+        return ListenerResult::Propagate;
+    }).leak();
+    ModItemUIEvent().listen([](CCNode* item, std::string_view modID, std::optional<Mod*>) {
+        ill::updater::onGeodeItem(item, modID);
+        return ListenerResult::Propagate;
+    }).leak();
 }
 
 class $modify(ILLUpdateMenuLayer, MenuLayer) {
