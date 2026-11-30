@@ -64,7 +64,7 @@ bool ILLLevelCell::init(ill::LevelPtr level, CCSize const& size, Callbacks callb
 
     // En retrait du panneau pour ne pas deborder de ses coins arrondis.
     if (Mod::get()->getSettingValue<bool>("show-banners")) {
-        m_bannerSize = { size.width - 10.f, size.height - 8.f };
+        m_bannerSize = CCSize(size.width - 10.f, size.height - 8.f);
     }
 
     CCSize contentSize { size.width - kButtonColumn, size.height };
