@@ -45,11 +45,12 @@ public:
 // Les paliers de la liste, avec l'avancement du joueur dans chacun.
 class TierPopup : public geode::Popup {
 public:
-    using SelectCallback = std::function<void(ill::Tier const&)>;
+    // nullptr : toute la liste, sans filtre de rang.
+    using SelectCallback = std::function<void(ill::Tier const*)>;
 
 protected:
-    bool init(SelectCallback select);
+    bool init(SelectCallback select, int activeFirstRank);
 
 public:
-    static TierPopup* create(SelectCallback select);
+    static TierPopup* create(SelectCallback select, int activeFirstRank = 0);
 };

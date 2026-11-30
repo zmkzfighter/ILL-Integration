@@ -49,6 +49,9 @@ protected:
     CCMenuItemSpriteExtra* m_nextBtn = nullptr;
     CCMenuItemSpriteExtra* m_clearSearchBtn = nullptr;
     CCMenuItemSpriteExtra* m_resetBtn = nullptr;
+    cocos2d::extension::CCScale9Sprite* m_tiersBg = nullptr;
+    cocos2d::CCLabelBMFont* m_tiersLabel = nullptr;
+    CCMenuItemSpriteExtra* m_tiersClearBtn = nullptr;
     CCMenuItemSpriteExtra* m_retryBtn = nullptr;
 
     struct Tab {
@@ -94,6 +97,8 @@ protected:
     void openDetails(ill::LevelPtr const& level);
     void openCommunity();
     void openTiers();
+    ill::Tier const* activeTier() const;
+    void clearTier();
     void openExplore();
     void showPersonalList(int index);
     ill::explore::Context exploreContext();

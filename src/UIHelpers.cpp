@@ -59,9 +59,10 @@ namespace ill::ui {
         return node;
     }
 
-    ccColor3B textOn(ccColor3B background) {
-        int luminance = (background.r * 299 + background.g * 587 + background.b * 114) / 1000;
-        return luminance > 150 ? ccColor3B { 16, 20, 34 } : ccColor3B { 255, 255, 255 };
+    // bigFont a un contour noir : un texte sombre y devient illisible, meme
+    // sur fond clair. On reste donc en blanc, comme les boutons de GD.
+    ccColor3B textOn(ccColor3B) {
+        return { 255, 255, 255 };
     }
 
     CCNode* listRow(CCSize const& size, RowSpec const& spec, std::function<void()> action) {

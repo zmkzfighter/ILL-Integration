@@ -204,9 +204,15 @@ void ImpossibleLevelsLayer::setupHeader(CCMenu* menu, float listWidth) {
     backBtn->setID("back-button"_spr);
     menu->addChildAtPosition(backBtn, Anchor::TopLeft, ccp(24.f, -24.f));
 
-    auto tiers = panelButton(ill::T("Paliers", "Tiers"), { 52.f, 20.f }, kPanel, [this] { openTiers(); }).item;
-    tiers->setID("tiers-button"_spr);
-    menu->addChildAtPosition(tiers, Anchor::TopLeft, ccp(74.f, -22.f));
+    auto tiers = panelButton(ill::T("Paliers", "Tiers"), { 56.f, 20.f }, kPanel, [this] { openTiers(); });
+    tiers.item->setID("tiers-button"_spr);
+    menu->addChildAtPosition(tiers.item, Anchor::TopLeft, ccp(74.f, -22.f));
+    m_tiersBg = tiers.background;
+    m_tiersLabel = tiers.text;
+    m_tiersClearBtn = iconButton("GJ_deleteIcon_001.png", 14.f, [this] { clearTier(); });
+    m_tiersClearBtn->setID("tiers-clear-button"_spr);
+    m_tiersClearBtn->setVisible(false);
+    menu->addChildAtPosition(m_tiersClearBtn, Anchor::TopLeft, ccp(111.f, -22.f));
 
     auto topRight = CCMenu::create();
     topRight->setContentSize({ 110.f, 30.f });
@@ -698,6 +704,11 @@ void ImpossibleLevelsLayer::updateChrome() {
     m_filterBadge->setString(std::to_string(active).c_str());
     m_filterBadge->setVisible(active > 0);
     m_filterBadgeBg->setVisible(active > 0);
+    // Palier actif : son nom remplace "Paliers", la croix en sort.
+    auto const* tier = activeTier();
+    m_tiersBg->setColor(tier ? tier->color : kPanel);
+    setText(m_tiersLabel, tier ? tier->name : std::string(ill::T("Paliers", "Tiers")), 46.f, 0.34f);
+    m_tiersClearBtn->setVisible(tier != nullptr);
     if (m_exploreDot) {
         auto const& daily = ill::refreshDaily();
         bool dailyPending = !daily.done && ill::dailyLevel() != nullptr;
@@ -782,15 +793,35 @@ void ImpossibleLevelsLayer::openCommunity() {
 
 void ImpossibleLevelsLayer::openTiers() {
     m_searchInput->unfocus();
-    auto popup = TierPopup::create([this](ill::Tier const& tier) {
+    auto const* current = activeTier();
+    auto popup = TierPopup::create([this](ill::Tier const* tier) {
+        if (!tier) {
+            clearTier();
+            return;
+        }
         s_state.filters = {};
-        s_state.filters.minRank = tier.firstRank;
-        s_state.filters.maxRank = tier.lastRank;
+        s_state.filters.minRank = tier->firstRank;
+        s_state.filters.maxRank = tier->lastRank;
         s_state.category = ListCategory::All;
         s_state.sort = ill::SortMode::Rank;
         setSearch("");
-    });
+    }, current ? current->firstRank : 0);
     if (popup) popup->show();
+}
+
+ill::Tier const* ImpossibleLevelsLayer::activeTier() const {
+    if (s_state.filters.minRank <= 0 || s_state.filters.maxRank <= 0) return nullptr;
+    for (auto const& tier : ill::ImpossibleLevelsAPI::get()->tiers()) {
+        if (tier.firstRank == s_state.filters.minRank && tier.lastRank == s_state.filters.maxRank) return &tier;
+    }
+    return nullptr;
+}
+
+void ImpossibleLevelsLayer::clearTier() {
+    s_state.filters.minRank = 0;
+    s_state.filters.maxRank = 0;
+    s_state.page = 0;
+    refresh(false);
 }
 
 LevelDetailsPopup::Callbacks ImpossibleLevelsLayer::popupCallbacks() {
