@@ -22,10 +22,15 @@ protected:
     Callbacks m_callbacks;
     ill::ui::Thumbnail* m_thumbnail = nullptr;
     cocos2d::CCSprite* m_star = nullptr;
+    cocos2d::CCSprite* m_banner = nullptr;
+    cocos2d::CCSize m_bannerSize;          // nulle si le reglage est coupe
+    bool m_bannerRequested = false;
 
     bool init(ill::LevelPtr level, cocos2d::CCSize const& size, Callbacks callbacks);
     cocos2d::CCNode* createContent(cocos2d::CCSize const& size, bool completed, int percent);
     void addPills(cocos2d::CCNode* parent, float x, float y, float maxX, bool completed, int percent);
+    void loadBanner();
+    void applyBanner(cocos2d::CCTexture2D* texture, bool animate);
 
 public:
     static ILLLevelCell* create(ill::LevelPtr level, cocos2d::CCSize const& size, Callbacks callbacks);

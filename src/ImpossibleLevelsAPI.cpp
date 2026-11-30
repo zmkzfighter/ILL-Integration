@@ -302,6 +302,17 @@ namespace ill {
         lvl.versions      = tryKeysStr(j, {"versionPossible"}, "");
         lvl.videoUrl      = tryKeysStr(j, {"showcaseLink"}, "");
 
+        // Les bannieres animees (mp4, gif) ne sont pas lisibles en jeu : le
+        // site fournit alors parfois une image fixe dans `thumbnailUrl`.
+        for (auto key : { "bannerUrl", "thumbnailUrl" }) {
+            auto url = tryKeysStr(j, { key }, "");
+            auto lower = lowered(url);
+            if (url.empty() || lower.ends_with(".mp4") || lower.ends_with(".webm")
+                || lower.ends_with(".mov") || lower.ends_with(".gif")) continue;
+            lvl.bannerUrl = url.starts_with("http") ? url : "https://static.impossiblelevels.com/" + url;
+            break;
+        }
+
         lvl.cleared = !tryKeysBool(j, {"uncleared"}, false);
         lvl.visible = tryKeysBool(j, {"visible"}, true);
 

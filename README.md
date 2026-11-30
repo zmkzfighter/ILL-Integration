@@ -24,7 +24,8 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
     anciens numéros 1, page de chaque joueur.
   - **Tri** en un clic, **aller à une page**, **niveau au hasard**.
   - Bandeau des trois **derniers ajouts** en haut de l'onglet "Tous".
-  - Sur chaque ligne : vignette, pourcentage personnel, étiquettes, **favori**
+  - Sur chaque ligne : **image complète du niveau en fond** (comme sur le
+    site, réglage "Image du niveau en fond"), vignette, pourcentage personnel, étiquettes, **favori**
     et **Jouer**. Toucher la ligne ouvre la **fiche du niveau** (infos
     complètes, records et leurs vidéos, historique du rang, tags, musique,
     copie de l'ID, autres niveaux du créateur, flèches pour passer au suivant).

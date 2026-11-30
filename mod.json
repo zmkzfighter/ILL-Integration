@@ -125,6 +125,12 @@
 			"type": "bool",
 			"default": true
 		},
+		"show-banners": {
+			"name": "Image du niveau en fond",
+			"description": "Affiche en fond de chaque ligne l'image complete du niveau, comme sur impossiblelevels.com. Si le site n'a qu'une video, la vignette en jeu du niveau est utilisee.\n\nShows the full level image as the background of each row, like on impossiblelevels.com.",
+			"type": "bool",
+			"default": true
+		},
 		"thumbnail-base-url": {
 			"name": "URL de l'API des vignettes",
 			"description": "A garder par defaut. A changer uniquement si tu as redirige le mod Level Thumbnails vers un autre serveur, pour que les deux restent coherents.",
