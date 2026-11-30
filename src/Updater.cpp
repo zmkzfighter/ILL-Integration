@@ -236,9 +236,9 @@ namespace ill::updater {
 
             void setTexts(std::string const& title, std::string const& detail) {
                 m_title->setString(title.c_str());
-                m_title->limitLabelWidth(kW - 162.f, 0.34f, 0.1f);
+                m_title->limitLabelWidth(kW - 176.f, 0.34f, 0.1f);
                 m_detail->setString(detail.c_str());
-                m_detail->limitLabelWidth(kW - 162.f, 0.48f, 0.1f);
+                m_detail->limitLabelWidth(kW - 176.f, 0.48f, 0.1f);
             }
 
             void refresh() {

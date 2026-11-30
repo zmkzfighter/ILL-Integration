@@ -284,9 +284,20 @@ namespace {
     };
 
     // Ligne de palier : bande de couleur, nom, rangs, compteur et jauge.
+    // Les couleurs de palier du site vont jusqu'au noir : sur une ligne sombre
+    // la barre et la jauge disparaissaient, on les eclaircit vers le blanc.
+    ccColor3B liftDark(ccColor3B c) {
+        int lum = (c.r * 299 + c.g * 587 + c.b * 114) / 1000;
+        if (lum >= 90) return c;
+        float t = static_cast<float>(90 - lum) / 180.f;
+        auto mix = [t](GLubyte v) { return static_cast<GLubyte>(v + (255 - v) * t); };
+        return { mix(c.r), mix(c.g), mix(c.b) };
+    }
+
     CCNode* tierRow(TierRowSpec const& spec, std::function<void()> action) {
         CCSize size { kListWidth, kTierRowHeight };
         float h = size.height;
+        ccColor3B tone = liftDark(spec.color);
         auto root = CCNode::create();
         root->setContentSize(size);
         root->setAnchorPoint({ 0.5f, 0.5f });
@@ -300,7 +311,7 @@ namespace {
         bg->setPosition(size / 2.f);
         root->addChild(bg, -1);
 
-        auto bar = CCLayerColor::create({ spec.color.r, spec.color.g, spec.color.b, 255 }, 4.f, h - 14.f);
+        auto bar = CCLayerColor::create({ tone.r, tone.g, tone.b, 255 }, 4.f, h - 14.f);
         bar->setPosition({ 9.f, 7.f });
         root->addChild(bar);
 
@@ -318,7 +329,7 @@ namespace {
         root->addChild(track);
         float ratio = spec.total > 0 ? static_cast<float>(spec.completed) / static_cast<float>(spec.total) : 0.f;
         if (ratio > 0.f) {
-            auto fill = CCLayerColor::create({ spec.color.r, spec.color.g, spec.color.b, 255 }, std::max(2.f, gauge * ratio), 4.f);
+            auto fill = CCLayerColor::create({ tone.r, tone.g, tone.b, 255 }, std::max(2.f, gauge * ratio), 4.f);
             fill->setPosition(track->getPosition());
             root->addChild(fill);
         }
