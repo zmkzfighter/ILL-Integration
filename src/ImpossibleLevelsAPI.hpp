@@ -108,6 +108,7 @@ namespace ill {
         double lengthSeconds = 0.0;
         double rating = 0.0;           // peut etre negative
         std::string videoUrl;
+        std::string bannerUrl;         // image complete (URL absolue), vide si video ou absente
         long long publishedTimestamp = 0;  // sortie du niveau sur GD
         long long addedTimestamp = 0;      // ajout a la liste, 0 si inconnu
         bool cleared = false;

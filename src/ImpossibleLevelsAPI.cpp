@@ -54,6 +54,31 @@ namespace ill {
             return s;
         }
 
+        bool isVideoFile(std::string const& url) {
+            auto lower = lowered(url);
+            return lower.ends_with(".mp4") || lower.ends_with(".webm")
+                || lower.ends_with(".mov") || lower.ends_with(".gif");
+        }
+
+        std::string staticImageUrl(std::string const& url) {
+            if (url.empty() || isVideoFile(url)) return "";
+            return url.starts_with("http") ? url : "https://static.impossiblelevels.com/" + url;
+        }
+
+        std::string youtubeId(std::string const& link) {
+            if (link.find("youtu") == std::string::npos) return "";
+            for (std::string_view marker : { "v=", "youtu.be/", "/embed/", "/shorts/", "/live/" }) {
+                auto pos = link.find(marker);
+                if (pos == std::string::npos) continue;
+                auto id = link.substr(pos + marker.size(), 11);
+                bool valid = id.size() == 11 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+                    return std::isalnum(c) || c == '-' || c == '_';
+                });
+                if (valid) return id;
+            }
+            return "";
+        }
+
         // Date ISO 8601 ou timestamp numerique -> epoch secondes.
         long long parseDateToEpoch(matjson::Value const& j, std::initializer_list<const char*> keys) {
             for (auto* key : keys) {
@@ -301,6 +326,18 @@ namespace ill {
         lvl.rating        = tryKeysNum(j, {"rating"}, 0.0);
         lvl.versions      = tryKeysStr(j, {"versionPossible"}, "");
         lvl.videoUrl      = tryKeysStr(j, {"showcaseLink"}, "");
+
+        // Une banniere video n'est pas lisible en jeu : on prend alors la
+        // miniature que le site affiche pour ce niveau, avec sa propre regle
+        // (image envoyee, sinon miniature YouTube de la video du niveau).
+        auto banner = tryKeysStr(j, {"bannerUrl"}, "");
+        lvl.bannerUrl = staticImageUrl(banner);
+        if (lvl.bannerUrl.empty() && isVideoFile(banner)) {
+            lvl.bannerUrl = staticImageUrl(tryKeysStr(j, {"thumbnailUrl"}, ""));
+            if (auto id = youtubeId(lvl.videoUrl); lvl.bannerUrl.empty() && !id.empty()) {
+                lvl.bannerUrl = "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg";
+            }
+        }
 
         lvl.cleared = !tryKeysBool(j, {"uncleared"}, false);
         lvl.visible = tryKeysBool(j, {"visible"}, true);

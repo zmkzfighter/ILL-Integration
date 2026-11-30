@@ -1,4 +1,5 @@
 #include "ImpossibleLevelsLayer.hpp"
+#include "BannerCache.hpp"
 #include "CommunityPopup.hpp"
 #include "FilterPopup.hpp"
 #include "Insights.hpp"
@@ -463,6 +464,7 @@ void ImpossibleLevelsLayer::buildPage(bool keepScroll) {
     if (keepScroll) scroll = m_built ? m_scrollLayer->getScrollFromTop() : s_state.scroll;
 
     ill::ThumbnailCache::get()->dropQueued();
+    ill::BannerCache::get()->dropQueued();
     m_scrollLayer->m_contentLayer->removeAllChildren();
 
     const auto pageSize = static_cast<size_t>(std::max<int64_t>(1, Mod::get()->getSettingValue<int64_t>("page-size")));
@@ -950,6 +952,7 @@ void ImpossibleLevelsLayer::onExit() {
     if (m_built) s_state.scroll = m_scrollLayer->getScrollFromTop();
     saveState();
     ill::ThumbnailCache::get()->dropQueued();
+    ill::BannerCache::get()->dropQueued();
 
     // GameLevelManager garde un pointeur nu vers ce layer pendant qu'il
     // charge un niveau.

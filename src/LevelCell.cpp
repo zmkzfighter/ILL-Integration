@@ -1,4 +1,5 @@
 #include "LevelCell.hpp"
+#include "BannerCache.hpp"
 #include "Lang.hpp"
 #include "UserData.hpp"
 #include <algorithm>
@@ -60,6 +61,11 @@ bool ILLLevelCell::init(ill::LevelPtr level, CCSize const& size, Callbacks callb
                     progress.completed ? kRowDone : kRow, 215);
     bg->setPosition(size / 2.f);
     addChild(bg, -1);
+
+    // En retrait du panneau pour ne pas deborder de ses coins arrondis.
+    if (Mod::get()->getSettingValue<bool>("show-banners")) {
+        m_bannerSize = CCSize(size.width - 10.f, size.height - 8.f);
+    }
 
     CCSize contentSize { size.width - kButtonColumn, size.height };
     auto open = Button::createWithNode(
@@ -173,7 +179,41 @@ void ILLLevelCell::updateFavorite() {
 
 void ILLLevelCell::setVisible(bool visible) {
     CCNode::setVisible(visible);
-    if (visible && m_thumbnail) m_thumbnail->load();
+    if (!visible) return;
+    if (m_thumbnail) m_thumbnail->load();
+    loadBanner();
+}
+
+void ILLLevelCell::loadBanner() {
+    if (m_bannerRequested || m_bannerSize.width <= 0.f) return;
+    m_bannerRequested = true;
+
+    Ref<ILLLevelCell> self = this;
+    auto* cached = ill::BannerCache::get()->request(m_level->listId, m_level->bannerUrl,
+        [self](CCTexture2D* tex) { self->applyBanner(tex, true); });
+    if (cached) applyBanner(cached, false);
+}
+
+void ILLLevelCell::applyBanner(CCTexture2D* texture, bool animate) {
+    auto full = texture->getContentSize();
+    if (m_banner || full.width <= 0.f || full.height <= 0.f) return;
+
+    float scale = std::max(m_bannerSize.width / full.width, m_bannerSize.height / full.height);
+    CCSize crop { m_bannerSize.width / scale, m_bannerSize.height / scale };
+    m_banner = CCSprite::createWithTexture(texture, {
+        (full.width - crop.width) / 2.f, (full.height - crop.height) / 2.f, crop.width, crop.height
+    });
+    if (!m_banner) return;
+    m_banner->setScale(scale);
+    // Assombrie pour garder le texte lisible ; le fondu a gauche est dans la texture.
+    m_banner->setColor({ 190, 190, 190 });
+    m_banner->setPosition(getContentSize() / 2.f);
+    m_banner->setID("banner"_spr);
+    addChild(m_banner, -1);
+    if (animate && isRunning()) {
+        m_banner->setOpacity(0);
+        m_banner->runAction(CCFadeIn::create(0.2f));
+    }
 }
 
 Button* ILLLevelCell::createCard(ill::LevelPtr level, CCSize const& size, LevelCallback open) {

@@ -6,7 +6,7 @@
 		"mac": "2.2091",
 		"ios": "2.2091"
 	},
-	"version": "1.2.3",
+	"version": "1.2.4",
 	"id": "zmkzfighter.ill-integration",
 	"name": "ILL-Integration",
 	"developers": ["zmkzfighter"],
@@ -37,7 +37,7 @@
 		},
 		"update-check": {
 			"name": "Notifier les mises a jour",
-			"description": "Au menu principal, un bandeau signale une nouvelle version, avec un bouton vers la page du mod dans Geode et un bouton pour l'installer.\n\nOn the main menu, a banner announces a new version, with a button to the mod's Geode page and one to install it.",
+			"description": "Au menu principal, un bandeau signale une nouvelle version, avec un bouton vers la page du mod dans Geode et un bouton pour l'installer. Elle apparait aussi sur les boutons Update et Update All de la liste des mods Geode.\n\nOn the main menu, a banner announces a new version, with a button to the mod's Geode page and one to install it. It also shows up on the Update and Update All buttons of the Geode mods list.",
 			"type": "bool",
 			"default": true
 		},
@@ -122,6 +122,12 @@
 		"show-thumbnails": {
 			"name": "Afficher les vignettes",
 			"description": "Affiche la vignette de chaque niveau, servie par la meme API que le mod Level Thumbnails. Les images sont chargees a la demande et mises en cache.",
+			"type": "bool",
+			"default": true
+		},
+		"show-banners": {
+			"name": "Image du niveau en fond",
+			"description": "Affiche en fond de chaque ligne l'image complete du niveau, comme sur impossiblelevels.com. Pour une banniere video, c'est la miniature du niveau sur le site qui est utilisee.\n\nShows the full level image as the background of each row, like on impossiblelevels.com.",
 			"type": "bool",
 			"default": true
 		},
