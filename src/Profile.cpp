@@ -1,4 +1,8 @@
 #include "ExploreCommon.hpp"
+#include <Geode/binding/GJAccountManager.hpp>
+#include <Geode/binding/GJUserScore.hpp>
+#include <Geode/binding/GameLevelManager.hpp>
+#include <Geode/binding/UserListDelegate.hpp>
 #include <Geode/ui/GeodeUI.hpp>
 #include <Geode/ui/TextInput.hpp>
 #include <algorithm>
@@ -203,16 +207,117 @@ namespace ill::explore {
             return out;
         }
 
-        class ComparePopup : public Popup {
+        class ComparePopup : public Popup, public UserListDelegate {
         protected:
             Context m_ctx;
             TextInput* m_left = nullptr;
             TextInput* m_right = nullptr;
             CCLabelBMFont* m_summary = nullptr;
             ScrollLayer* m_list = nullptr;
+            bool m_duelShown = false;
+            bool m_friendsRequested = false;
 
         public:
             ILL_POPUP_CREATE(ComparePopup)
+
+            ~ComparePopup() override {
+                releaseDelegate();
+            }
+
+            void releaseDelegate() {
+                auto* glm = GameLevelManager::sharedState();
+                if (glm->m_userListDelegate == this) glm->m_userListDelegate = nullptr;
+            }
+
+            void setSummary(std::string const& text, ccColor3B color) {
+                m_summary->setString(text.c_str());
+                m_summary->limitLabelWidth(370.f, 0.4f, 0.1f);
+                m_summary->setColor(color);
+            }
+
+            // Amis GD : getUserList repond tout de suite si le jeu a deja la
+            // liste. getStoredUserList n'existe pas sur macOS.
+            void showFriends() {
+                m_duelShown = false;
+                setSummary(T("Laisse le champ de gauche vide pour utiliser ta sauvegarde",
+                    "Leave the left field empty to use your save"), kMuted);
+                if (GJAccountManager::sharedState()->m_accountID <= 0) {
+                    fillListMessage(m_list, T("Entre un pseudo a droite.\nConnecte-toi a ton compte GD pour voir tes amis ici.",
+                        "Enter a name on the right.\nLog in to your GD account to see your friends here."));
+                    return;
+                }
+                auto* glm = GameLevelManager::sharedState();
+                fillListMessage(m_list, T("Chargement de tes amis...", "Loading your friends..."));
+                if (m_friendsRequested) return;
+                m_friendsRequested = true;
+                glm->m_userListDelegate = this;
+                glm->getUserList(UserListType::Friends);
+            }
+
+            void getUserListFinished(CCArray* scores, UserListType type) override {
+                if (type != UserListType::Friends) return;
+                releaseDelegate();
+                m_friendsRequested = false;
+                if (!m_duelShown) fillFriends(scores);
+            }
+
+            void getUserListFailed(UserListType type, GJErrorCode) override {
+                if (type != UserListType::Friends) return;
+                releaseDelegate();
+                m_friendsRequested = false;
+                if (!m_duelShown) {
+                    fillListMessage(m_list, T("Aucun ami trouve, ou pas de connexion.\nEntre un pseudo a droite.",
+                        "No friends found, or offline.\nEnter a name on the right."));
+                }
+            }
+
+            void fillFriends(CCArray* scores) {
+                struct Friend {
+                    std::string name;
+                    size_t records;
+                };
+                std::vector<Friend> friends;
+                auto* api = ImpossibleLevelsAPI::get();
+                for (auto* score : CCArrayExt<GJUserScore*>(scores)) {
+                    auto name = std::string(score->m_userName);
+                    if (!name.empty()) friends.push_back({ name, api->recordsOf(name).size() });
+                }
+                if (friends.empty()) {
+                    fillListMessage(m_list, T("Ta liste d'amis GD est vide.\nEntre un pseudo a droite.",
+                        "Your GD friends list is empty.\nEnter a name on the right."));
+                    return;
+                }
+                // Ceux qui ont des records sur la liste d'abord.
+                std::sort(friends.begin(), friends.end(), [](Friend const& a, Friend const& b) {
+                    if (a.records != b.records) return a.records > b.records;
+                    return string::toLower(a.name) < string::toLower(b.name);
+                });
+
+                WeakRef<ComparePopup> weak = this;
+                std::vector<CCNode*> nodes;
+                for (auto const& item : friends) {
+                    if (nodes.size() >= 100) break;
+                    RowSpec spec;
+                    spec.title = item.name;
+                    spec.subtitle = item.records == 0 ? std::string(T("Aucun record sur la liste", "No record on the list"))
+                        : fmt::format(fmt::runtime(item.records > 1 ? T("{} records sur la liste", "{} records on the list")
+                            : T("{} record sur la liste", "{} record on the list")), item.records);
+                    spec.value = T("Duel", "Duel");
+                    spec.valueColor = item.records > 0 ? kGreen : kMuted;
+                    nodes.push_back(listRow({ 372.f, 32.f }, spec, [weak, name = item.name] {
+                        // Differe : compare() remplace la liste, donc cette ligne.
+                        queueInMainThread([weak, name] {
+                            if (auto self = weak.lock()) {
+                                self->m_right->setString(name);
+                                self->compare();
+                            }
+                        });
+                    }));
+                }
+                fillList(m_list, nodes);
+                animateRows(m_list);
+                setSummary(T("Tes amis : touches-en un pour le duel", "Your friends: tap one to duel"), kMuted);
+            }
 
             bool init(Context const& ctx) {
                 if (!Popup::init(400.f, 276.f, "GJ_square02.png")) return false;
@@ -220,24 +325,33 @@ namespace ill::explore {
                 this->setID("ComparePopup"_spr);
                 this->setTitle(T("Comparer", "Compare"));
 
-                m_left = TextInput::create(140.f, T("Toi (sauvegarde)", "You (save)"));
+                m_left = TextInput::create(130.f, T("Toi (sauvegarde)", "You (save)"));
                 m_left->setCommonFilter(CommonFilter::Any);
-                m_mainLayer->addChildAtPosition(m_left, Anchor::Top, ccp(-112.f, -48.f));
+                m_mainLayer->addChildAtPosition(m_left, Anchor::Top, ccp(-118.f, -48.f));
                 auto versus = label("VS", "goldFont.fnt", 0.6f);
-                m_mainLayer->addChildAtPosition(versus, Anchor::Top, ccp(-20.f, -48.f));
-                m_right = TextInput::create(140.f, T("Joueur", "Player"));
+                m_mainLayer->addChildAtPosition(versus, Anchor::Top, ccp(-36.f, -48.f));
+                m_right = TextInput::create(130.f, T("Joueur", "Player"));
                 m_right->setCommonFilter(CommonFilter::Any);
-                m_mainLayer->addChildAtPosition(m_right, Anchor::Top, ccp(72.f, -48.f));
+                m_mainLayer->addChildAtPosition(m_right, Anchor::Top, ccp(46.f, -48.f));
+
+                CCNode* friendsIcon = frameSprite("accountBtn_friends_001.png", 26.f);
+                if (!friendsIcon) friendsIcon = label(T("Amis", "Friends"), "bigFont.fnt", 0.3f, 30.f);
+                auto friendsBtn = CCMenuItemExt::createSpriteExtra(friendsIcon, [this](auto*) {
+                    m_left->unfocus();
+                    m_right->unfocus();
+                    showFriends();
+                });
+                friendsBtn->setID("friends-button"_spr);
+                m_buttonMenu->addChildAtPosition(friendsBtn, Anchor::Top, ccp(134.f, -48.f));
 
                 m_buttonMenu->addChildAtPosition(textButton("OK", { 34.f, 24.f }, kAccent, [this] { compare(); }),
-                    Anchor::Top, ccp(170.f, -48.f));
+                    Anchor::Top, ccp(172.f, -48.f));
 
                 m_summary = label("", "bigFont.fnt", 0.4f, 370.f);
                 m_mainLayer->addChildAtPosition(m_summary, Anchor::Top, ccp(0.f, -76.f));
 
                 m_list = addScrollList(m_mainLayer, 200.f, 372.f, 14.f, 276.f - 90.f);
-                fillListMessage(m_list, T("Laisse le champ de gauche vide pour te comparer a un joueur avec ta sauvegarde,\nou entre deux pseudos.",
-                    "Leave the left field empty to compare your save with a player,\nor enter two names."));
+                showFriends();
                 return true;
             }
 
@@ -247,9 +361,10 @@ namespace ill::explore {
                 m_left->unfocus();
                 m_right->unfocus();
                 if (rightName.empty()) {
-                    fillListMessage(m_list, T("Entre un pseudo a droite", "Enter a name on the right"));
+                    showFriends();
                     return;
                 }
+                m_duelShown = true;
                 auto a = scoresOf(leftName);
                 auto b = scoresOf(rightName);
                 std::string aName = leftName.empty() ? std::string(T("Toi", "You")) : leftName;

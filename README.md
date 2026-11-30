@@ -18,7 +18,8 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
     jouables, FPS, durée, avec / sans record, tags, ta progression (pas joués /
     en cours / réussis, cumulables) — avec le nombre de niveaux en direct.
   - **Paliers** de la liste : en-têtes colorés, avancement personnel par
-    palier, accès direct.
+    palier, accès direct. Le palier actif s'affiche en haut à gauche, la
+    croix ou « Toute la liste » le retire.
   - **Communauté** : classement des joueurs (avec ta place), derniers records,
     anciens numéros 1, page de chaque joueur.
   - **Tri** en un clic, **aller à une page**, **niveau au hasard**.
@@ -45,7 +46,8 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
     tags que tu joues, etc.).
   - **Roulette** : manches de plus en plus dures sur un palier choisi.
   - **Profil** : points estimés, place estimée, tags préférés, avancement par
-    palier. **Comparer** deux joueurs record par record.
+    palier. **Comparer** deux joueurs record par record, ou toi contre un de
+    tes amis GD en un clic (ceux qui ont des records sur la liste d'abord).
   - **Listes perso** et **notes** par niveau, affichées dans l'onglet Favoris.
   - **Suivi** : ce qui a bougé sur tes favoris et tes listes depuis ta
     dernière visite.

@@ -3,6 +3,8 @@
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
 #include <Geode/utils/web.hpp>
+#include <algorithm>
+#include <optional>
 
 using namespace geode::prelude;
 using namespace ill::ui;
@@ -270,9 +272,9 @@ bool PlayerPopup::init(std::string const& player, LevelDetailsPopup::Callbacks c
 
 // --- TierPopup
 
-TierPopup* TierPopup::create(SelectCallback select) {
+TierPopup* TierPopup::create(SelectCallback select, int activeFirstRank) {
     auto ret = new TierPopup();
-    if (ret->init(std::move(select))) {
+    if (ret->init(std::move(select), activeFirstRank)) {
         ret->autorelease();
         return ret;
     }
@@ -280,7 +282,7 @@ TierPopup* TierPopup::create(SelectCallback select) {
     return nullptr;
 }
 
-bool TierPopup::init(SelectCallback select) {
+bool TierPopup::init(SelectCallback select, int activeFirstRank) {
     if (!Popup::init(kWidth, kHeight, "GJ_square02.png")) return false;
     this->setID("TierPopup"_spr);
     this->setTitle(ill::T("Paliers de la liste", "List tiers"));
@@ -288,35 +290,65 @@ bool TierPopup::init(SelectCallback select) {
     auto* api = ImpossibleLevelsAPI::get();
     auto list = addList(m_mainLayer, 20.f, kHeight - 42.f);
     std::vector<CCNode*> rows;
-    for (auto const& tier : api->tiers()) {
-        int total = 0, completed = 0;
+    CCNode* activeRow = nullptr;
+    auto addRow = [&](RowSpec spec, ccColor3B color, bool active, std::optional<ill::Tier> tier) {
+        if (active) spec.background = { 58, 88, 160 };
+        auto row = listRow({ kListWidth, 32.f }, spec, [this, select, tier] {
+            // Differe : fermer ici detruirait la ligne pendant son clic.
+            queueInMainThread([self = Ref<TierPopup>(this), select, tier] {
+                self->onClose(nullptr);
+                if (select) select(tier ? &*tier : nullptr);
+            });
+        });
+        // Bord clair : les paliers sombres restent visibles sur la ligne.
+        auto edge = CCLayerColor::create({ 255, 255, 255, 60 }, 5.f, 24.f);
+        edge->setPosition({ 3.f, 4.f });
+        row->addChild(edge, 2);
+        auto strip = CCLayerColor::create({ color.r, color.g, color.b, 255 }, 3.f, 22.f);
+        strip->setPosition({ 4.f, 5.f });
+        row->addChild(strip, 3);
+        if (active) activeRow = row;
+        rows.push_back(row);
+    };
+    auto countIn = [api](int first, int last) {
+        std::pair<int, int> out { 0, 0 };
         for (auto const& level : api->cached()) {
-            if (level->rank < tier.firstRank || level->rank > tier.lastRank) continue;
-            total++;
-            if (ill::UserData::get()->progress(level->levelID).completed) completed++;
+            if (first > 0 && (level->rank < first || level->rank > last)) continue;
+            out.first++;
+            if (ill::UserData::get()->progress(level->levelID).completed) out.second++;
         }
+        return out;
+    };
+
+    if (!api->tiers().empty()) {
+        auto [total, completed] = countIn(0, 0);
+        RowSpec spec;
+        spec.title = ill::T("Toute la liste", "Whole list");
+        spec.subtitle = ill::T("Retirer le filtre de palier", "Clear the tier filter");
+        spec.value = fmt::format("{} / {}", completed, total);
+        spec.valueColor = completed > 0 ? kGreen : kMuted;
+        addRow(spec, kAccent, activeFirstRank <= 0, std::nullopt);
+    }
+    for (auto const& tier : api->tiers()) {
+        auto [total, completed] = countIn(tier.firstRank, tier.lastRank);
         RowSpec spec;
         spec.title = tier.name;
         spec.subtitle = fmt::format(fmt::runtime(ill::T("Rangs {} a {}", "Ranks {} to {}")), tier.firstRank, tier.lastRank);
         spec.value = fmt::format("{} / {}", completed, total);
         spec.valueColor = completed > 0 ? kGreen : kMuted;
-
-        auto row = listRow({ kListWidth, 32.f }, spec, [this, select, tier] {
-            // Differe : fermer ici detruirait la ligne pendant son clic.
-            queueInMainThread([self = Ref<TierPopup>(this), select, tier] {
-                self->onClose(nullptr);
-                if (select) select(tier);
-            });
-        });
-        auto strip = panel({ 3.f, 22.f }, tier.color);
-        strip->setPosition({ 4.5f, 16.f });
-        row->addChild(strip, 2);
-        rows.push_back(row);
+        addRow(spec, tier.color, tier.firstRank == activeFirstRank, tier);
     }
     if (rows.empty()) fillListMessage(list, ill::T("Paliers pas encore charges\nActualise la liste", "Tiers not loaded yet\nRefresh the list"));
     else {
         fillList(list, rows);
         animateRows(list);
+        if (activeRow) {
+            // Palier actif sous le haut de la vue, une ligne de marge au-dessus.
+            float view = list->getContentSize().height;
+            float total = list->m_contentLayer->getContentSize().height;
+            float y = view - 34.f - activeRow->getPositionY() - activeRow->getContentSize().height;
+            list->m_contentLayer->setPositionY(std::clamp(y, view - total, 0.f));
+        }
     }
     return true;
 }

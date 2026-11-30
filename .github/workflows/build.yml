@@ -54,6 +54,9 @@ jobs:
           # 'given' = la version de Geode declaree dans mod.json (6.0.0),
           # pour que la CI compile exactement contre ce que le mod annonce.
           sdk: given
+          # Bindings figes sur le dernier commit qui linke : ceux du 30/11
+          # cassent Windows (LevelSettingsLayer::LevelSettingsLayer manquant).
+          bindings-ref: c6ebc0888048bebfb55dabb91b9676604317208e
           # Necessaire pour que le job 'package' puisse fusionner les
           # binaires des differentes plateformes en un seul .geode.
           combine: true
