@@ -82,6 +82,10 @@ namespace ill {
             req.userAgent("ImpossibleLevelsGeodeMod/1.2");
             req.timeout(asp::Duration::fromSecs(20));
             auto res = co_await req.get(url);
+            // Comme le site : toutes les videos n'ont pas de miniature HD.
+            if (!res.ok() && url.ends_with("/maxresdefault.jpg")) {
+                co_return co_await downloadBand(url.substr(0, url.size() - 18) + "/hqdefault.jpg");
+            }
             if (!res.ok()) {
                 out.missing = res.code() == 404 || res.code() == 403;
                 co_return out;
@@ -100,13 +104,6 @@ namespace ill {
     BannerCache* BannerCache::get() {
         static auto* s_instance = new BannerCache();
         return s_instance;
-    }
-
-    std::string BannerCache::urlFor(ImpossibleLevel const& level) {
-        if (!level.bannerUrl.empty()) return level.bannerUrl;
-        if (level.levelID <= 0) return "";
-        auto base = Mod::get()->getSettingValue<std::string>("thumbnail-base-url");
-        return fmt::format("{}/thumbnail/{}", base, level.levelID);
     }
 
     void BannerCache::store(int key, CCTexture2D* tex) {

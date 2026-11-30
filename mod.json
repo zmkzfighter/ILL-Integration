@@ -127,7 +127,7 @@
 		},
 		"show-banners": {
 			"name": "Image du niveau en fond",
-			"description": "Affiche en fond de chaque ligne l'image complete du niveau, comme sur impossiblelevels.com. Si le site n'a qu'une video, la vignette en jeu du niveau est utilisee.\n\nShows the full level image as the background of each row, like on impossiblelevels.com.",
+			"description": "Affiche en fond de chaque ligne l'image complete du niveau, comme sur impossiblelevels.com. Pour une banniere video, c'est la miniature du niveau sur le site qui est utilisee.\n\nShows the full level image as the background of each row, like on impossiblelevels.com.",
 			"type": "bool",
 			"default": true
 		},

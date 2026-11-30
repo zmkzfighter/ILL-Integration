@@ -41,9 +41,6 @@ namespace ill {
     public:
         static BannerCache* get();
 
-        // Image du site, sinon vignette en jeu du niveau ; vide si aucune.
-        static std::string urlFor(ImpossibleLevel const& level);
-
         // Meme contrat que ThumbnailCache::request.
         cocos2d::CCTexture2D* request(int key, std::string const& url, std::function<void(cocos2d::CCTexture2D*)> callback);
 

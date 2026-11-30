@@ -189,7 +189,7 @@ void ILLLevelCell::loadBanner() {
     m_bannerRequested = true;
 
     Ref<ILLLevelCell> self = this;
-    auto* cached = ill::BannerCache::get()->request(m_level->listId, ill::BannerCache::urlFor(*m_level),
+    auto* cached = ill::BannerCache::get()->request(m_level->listId, m_level->bannerUrl,
         [self](CCTexture2D* tex) { self->applyBanner(tex, true); });
     if (cached) applyBanner(cached, false);
 }
