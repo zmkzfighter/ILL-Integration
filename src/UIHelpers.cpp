@@ -65,6 +65,35 @@ namespace ill::ui {
         return { 255, 255, 255 };
     }
 
+    void colorLetters(CCLabelBMFont* label, std::vector<ccColor3B> const& colors) {
+        if (!label || colors.empty()) return;
+        auto lift = [](ccColor3B c) {
+            int lum = (c.r * 299 + c.g * 587 + c.b * 114) / 1000;
+            if (lum >= 90) return c;
+            float t = static_cast<float>(90 - lum) / 180.f;
+            auto mix = [t](GLubyte v) { return static_cast<GLubyte>(v + (255 - v) * t); };
+            return ccColor3B { mix(c.r), mix(c.g), mix(c.b) };
+        };
+        if (colors.size() == 1) {
+            label->setColor(lift(colors[0]));
+            return;
+        }
+        auto* children = label->getChildren();
+        if (!children || children->count() == 0) return;
+        float last = static_cast<float>(std::max<unsigned>(1, children->count() - 1));
+        float segments = static_cast<float>(colors.size() - 1);
+        unsigned i = 0;
+        for (auto* node : CCArrayExt<CCNode*>(children)) {
+            float pos = static_cast<float>(i++) / last * segments;
+            size_t k = std::min(static_cast<size_t>(pos), colors.size() - 2);
+            float f = pos - static_cast<float>(k);
+            auto a = lift(colors[k]);
+            auto b = lift(colors[k + 1]);
+            auto mix = [f](GLubyte x, GLubyte y) { return static_cast<GLubyte>(x + (y - x) * f); };
+            if (auto* letter = typeinfo_cast<CCSprite*>(node)) letter->setColor({ mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b) });
+        }
+    }
+
     CCNode* listRow(CCSize const& size, RowSpec const& spec, std::function<void()> action) {
         auto root = CCNode::create();
         root->setContentSize(size);
@@ -98,6 +127,7 @@ namespace ill::ui {
         auto title = label(spec.title, "bigFont.fnt", 0.34f, width);
         title->setAnchorPoint({ 0.f, 0.5f });
         title->setPosition({ left, size.height * (two ? 0.68f : 0.5f) });
+        colorLetters(title, spec.titleColors);
         root->addChild(title);
         if (two) {
             auto subtitle = label(spec.subtitle, "chatFont.fnt", 0.46f, width);

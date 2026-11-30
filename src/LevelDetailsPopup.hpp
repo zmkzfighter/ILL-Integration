@@ -46,6 +46,7 @@ protected:
     CCMenuItemSpriteExtra* addButton(char const* text, char const* texture, float x, std::function<void()> action);
     void refresh();
     void buildInfo();
+    void fillInfo();
     void buildRecords();
     void buildHistory();
     void buildTags();

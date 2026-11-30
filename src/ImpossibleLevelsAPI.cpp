@@ -127,6 +127,9 @@ namespace ill {
                 tag.id          = static_cast<int>(tryKeysNum(entry, {"id"}, 0));
                 tag.name        = tryKeysStr(entry, {"name"}, "");
                 tag.description = tryKeysStr(entry, {"description"}, "");
+                tag.inTitle     = tryKeysBool(entry, {"inTitle"}, false);
+                tag.annotation  = tryKeysBool(entry, {"isAnnotation"}, false);
+                tag.difficulty  = tryKeysBool(entry, {"isDifficulty"}, false);
                 if (tag.id > 0 && !tag.name.empty()) out.push_back(std::move(tag));
             }
             return out;
@@ -142,6 +145,10 @@ namespace ill {
                 tier.firstRank = static_cast<int>(tryKeysNum(entry, {"startValue"}, 0));
                 tier.lastRank  = static_cast<int>(tryKeysNum(entry, {"endValue"}, 0));
                 tier.color     = parseColor(tryKeysStr(entry, {"color1"}, ""));
+                tier.color2    = parseColor(tryKeysStr(entry, {"color2"}, ""));
+                tier.textColor = parseColor(tryKeysStr(entry, {"textColor"}, ""));
+                tier.gradient  = tryKeysStr(entry, {"colorType"}, "") == "gradient";
+                tier.description = tryKeysStr(entry, {"description"}, "");
                 if (!tier.name.empty() && tier.firstRank > 0 && tier.lastRank >= tier.firstRank) {
                     out.push_back(std::move(tier));
                 }
@@ -176,15 +183,30 @@ namespace ill {
                 return out;
             }
 
+            std::unordered_map<int, std::string> creators;
             if (root.isObject()) {
                 if (root.contains("tags")  && root["tags"].isArray())  out.tags  = parseTags(root["tags"]);
                 if (root.contains("tiers") && root["tiers"].isArray()) out.tiers = parseTiers(root["tiers"]);
+                if (root.contains("creators") && root["creators"].isArray()) {
+                    for (auto const& c : root["creators"]) {
+                        auto id = static_cast<int>(tryKeysNum(c, {"id"}, 0));
+                        auto name = tryKeysStr(c, {"name"}, "");
+                        if (id > 0 && !name.empty()) creators.emplace(id, std::move(name));
+                    }
+                }
             }
 
             out.levels.reserve(arrPtr->size());
             for (auto const& entry : *arrPtr) {
                 auto lvl = ImpossibleLevel::fromJson(entry);
                 if (!lvl.visible) continue;
+                // La recherche "@nom" trouve aussi les createurs non publieurs.
+                for (int id : lvl.creatorIds) {
+                    if (auto it = creators.find(id); it != creators.end()) {
+                        lvl.creators.push_back(it->second);
+                        lvl.creatorLower += "\n" + lowered(it->second);
+                    }
+                }
                 out.levels.push_back(std::make_shared<ImpossibleLevel const>(std::move(lvl)));
             }
             if (out.levels.empty()) {
@@ -254,10 +276,12 @@ namespace ill {
             }
             auto tags  = co_await getBody(base + "/tags", 15);
             auto tiers = co_await getBody(base + "/tiers", 15);
+            auto creators = co_await getBody(base + "/creators?includeHidden=true", 20);
 
             std::string body = "{\"levels\":" + levels.text
                 + ",\"tags\":" + arrayOrEmpty(tags.text)
-                + ",\"tiers\":" + arrayOrEmpty(tiers.text) + "}";
+                + ",\"tiers\":" + arrayOrEmpty(tiers.text)
+                + ",\"creators\":" + arrayOrEmpty(creators.text) + "}";
             out = parseList(body);
             if (out.error.empty()) {
                 out.timestamp = static_cast<long long>(std::time(nullptr));
@@ -348,6 +372,21 @@ namespace ill {
         lvl.points  = tryKeysNum(j, {"levelPoints"}, 0.0);
         lvl.songUrl = tryKeysStr(j, {"nongUrl"}, "");
         if (!lvl.songUrl.starts_with("http")) lvl.songUrl.clear();
+        lvl.songName = tryKeysStr(j, {"songName"}, "");
+        lvl.noNG     = tryKeysBool(j, {"isNoNG"}, false);
+        lvl.versionPublished = tryKeysStr(j, {"versionPublished"}, "");
+        lvl.wrMinimum        = tryKeysNum(j, {"wrMinimum"}, 0.0);
+        lvl.stableRank       = tryKeysNum(j, {"stableRank"}, 0.0);
+        lvl.pointsMultiplier = tryKeysNum(j, {"pointsMultiplier"}, 1.0);
+        lvl.pointsAdditive   = tryKeysNum(j, {"pointsAdditive"}, 0.0);
+        lvl.customTop1       = static_cast<int>(tryKeysNum(j, {"customTop1LevelId"}, 0));
+        int selectedWr       = static_cast<int>(tryKeysNum(j, {"selectedWrRecordId"}, 0));
+
+        if (entry.contains("creatorIds") && entry["creatorIds"].isArray()) {
+            for (auto const& id : entry["creatorIds"]) {
+                if (id.isNumber()) lvl.creatorIds.push_back(static_cast<int>(id.asInt().unwrapOr(0)));
+            }
+        }
 
         if (entry.contains("tagIds") && entry["tagIds"].isArray()) {
             for (auto const& id : entry["tagIds"]) {
@@ -368,6 +407,12 @@ namespace ill {
                 record.cbs       = tryKeysBool(r, {"usedCbs"}, false);
                 record.timestamp = parseDateToEpoch(r, {"dateAchieved"});
                 record.addedTimestamp = parseDateToEpoch(r, {"createdAt"});
+                record.id           = static_cast<int>(tryKeysNum(r, {"id"}, 0));
+                record.rankSnapshot = static_cast<int>(tryKeysNum(r, {"rankSnapshot"}, 0));
+                record.levelPointsSnapshot = tryKeysNum(r, {"levelPointsSnapshot"}, 0.0);
+                record.profileSlug  = tryKeysStr(r, {"playerProfileSlug"}, "");
+                if (double v = tryKeysNum(r, {"gameVersion"}, 0.0); v > 0.0) record.gameVersion = fmt::format("{:g}", v);
+                record.selectedWr   = selectedWr > 0 && record.id == selectedWr;
                 if (record.fromZero()) lvl.recordPercent = std::max(lvl.recordPercent, record.end);
                 lvl.records.push_back(std::move(record));
             }
@@ -375,6 +420,12 @@ namespace ill {
                 if (a.fromZero() != b.fromZero()) return a.fromZero();
                 return a.length() > b.length();
             });
+            // Le WR choisi par la liste passe devant, comme sur le site.
+            auto wr = std::find_if(lvl.records.begin(), lvl.records.end(), [](auto const& r) { return r.selectedWr; });
+            if (wr != lvl.records.end()) {
+                std::rotate(lvl.records.begin(), wr, wr + 1);
+                if (lvl.records.front().fromZero()) lvl.recordPercent = lvl.records.front().end;
+            }
         }
 
         return lvl;
@@ -424,7 +475,7 @@ namespace ill {
              + (playableOnly ? 1 : 0)
              + (progress != 0 ? 1 : 0)
              + (records != RecordState::Any ? 1 : 0)
-             + (tags.empty() ? 0 : 1);
+             + (tags.empty() && excludedTags.empty() ? 0 : 1);
     }
 
     bool ImpossibleLevelsAPI::isFresh() const {
@@ -543,6 +594,7 @@ namespace ill {
                 entry.nameLower = lowered(entry.name);
                 entry.points    = tryKeysNum(j, {"totalPoints"}, 0.0);
                 entry.records   = static_cast<int>(tryKeysNum(j, {"recordCount"}, 0));
+                entry.profileSlug = tryKeysStr(j, {"profileSlug"}, "");
                 return entry;
             },
             [this, now, callback](std::vector<LeaderboardEntry> data, std::string const& error) {
@@ -564,11 +616,21 @@ namespace ill {
                 change.oldRank   = static_cast<int>(tryKeysNum(j, {"oldRank"}, 0));
                 change.newRank   = static_cast<int>(tryKeysNum(j, {"newRank"}, 0));
                 change.timestamp = parseDateToEpoch(j, {"changedAt"});
+                change.oldRating = tryKeysNum(j, {"oldRating"}, 0.0);
+                change.newRating = tryKeysNum(j, {"newRating"}, 0.0);
+                change.source    = tryKeysStr(j, {"source"}, "");
+                change.movedBy   = tryKeysStr(j, {"movedByName"}, "");
+                change.movedByRole = tryKeysStr(j, {"movedByRole"}, "");
+                // Masque cote site : jamais affiche.
+                if (tryKeysBool(j, {"hidden"}, false)) change.oldRank = change.newRank = -1;
                 return change;
             },
             [this, listId, callback](std::vector<RankChange> data, std::string const& error) {
                 if (!error.empty()) return callback({}, error);
-                std::erase_if(data, [](auto const& change) { return change.oldRank == change.newRank; });
+                std::erase_if(data, [](auto const& change) {
+                    return change.oldRank < 0
+                        || (change.oldRank == change.newRank && change.oldRating == change.newRating);
+                });
                 std::stable_sort(data.begin(), data.end(), [](auto const& a, auto const& b) { return a.timestamp > b.timestamp; });
                 auto& stored = m_history[listId] = std::move(data);
                 callback(stored, "");
@@ -593,6 +655,83 @@ namespace ill {
                 m_formerTops = std::move(data);
                 callback(m_formerTops, "");
             });
+    }
+
+    void ImpossibleLevelsAPI::fetchNameStyles(std::function<void()> callback) {
+        if (m_stylesState == 2) return callback();
+        m_styleWaiters.push_back(std::move(callback));
+        if (m_stylesState == 1) return;
+        m_stylesState = 1;
+
+        using Style = std::pair<std::string, std::vector<cocos2d::ccColor3B>>;
+        fetchArray<Style>("/ProfileStyles",
+            [](matjson::Value const& j) {
+                Style out { tryKeysStr(j, {"profileSlug"}, ""), {} };
+                if (!j.contains("style") || !j["style"].isObject()) return out;
+                auto const& style = j["style"];
+                auto kind = tryKeysStr(style, {"nameStyle"}, "");
+                if (kind == "color") {
+                    out.second.push_back(parseColor(tryKeysStr(style, {"nameColor"}, "")));
+                } else if (kind == "gradient" && style.contains("nameGradient") && style["nameGradient"].isArray()) {
+                    for (auto const& c : style["nameGradient"]) {
+                        if (c.isString()) out.second.push_back(parseColor(c.asString().unwrapOr("")));
+                    }
+                } else if (kind == "rainbow") {
+                    out.second = { { 255, 70, 70 }, { 255, 170, 40 }, { 250, 235, 60 }, { 80, 220, 100 }, { 60, 170, 255 }, { 170, 90, 255 } };
+                }
+                return out;
+            },
+            [this](std::vector<Style> data, std::string const&) {
+                for (auto& [slug, colors] : data) {
+                    if (!slug.empty() && !colors.empty()) m_nameStyles[slug] = std::move(colors);
+                }
+                m_stylesState = 2;
+                auto waiters = std::move(m_styleWaiters);
+                m_styleWaiters.clear();
+                for (auto& cb : waiters) {
+                    if (cb) cb();
+                }
+            });
+    }
+
+    std::vector<cocos2d::ccColor3B> ImpossibleLevelsAPI::nameColors(std::string const& profileSlug) const {
+        auto it = m_nameStyles.find(profileSlug);
+        if (it == m_nameStyles.end()) return {};
+        return it->second;
+    }
+
+    std::string ImpossibleLevelsAPI::profileSlug(std::string const& player) const {
+        auto lower = lowered(player);
+        for (auto const& entry : m_leaderboard) {
+            if (entry.nameLower == lower && !entry.profileSlug.empty()) return entry.profileSlug;
+        }
+        for (auto const& level : m_levels) {
+            for (auto const& record : level->records) {
+                if (record.playerLower == lower && !record.profileSlug.empty()) return record.profileSlug;
+            }
+        }
+        return "";
+    }
+
+    FormerTop ImpossibleLevelsAPI::topThen(ImpossibleLevel const& level) const {
+        if (level.customTop1 > 0) {
+            if (auto top = byListID(level.customTop1)) return { top->listId, top->levelID, top->name, 0 };
+            return {};
+        }
+        if (level.publishedTimestamp <= 0) return {};
+        // m_formerTops va du plus recent au plus ancien.
+        for (auto const& top : m_formerTops) {
+            if (top.timestamp <= level.publishedTimestamp && top.listId != level.listId) return top;
+        }
+        return {};
+    }
+
+    std::string ImpossibleLevelsAPI::titleTags(ImpossibleLevel const& level) const {
+        std::string out;
+        for (int id : level.tags) {
+            if (auto* t = tag(id); t && t->inTitle) out += " [" + t->name + "]";
+        }
+        return out;
     }
 
     Tag const* ImpossibleLevelsAPI::tag(int id) const {
@@ -786,6 +925,7 @@ namespace ill {
             if (filters.records == RecordState::With && lvl.records.empty()) continue;
             if (filters.records == RecordState::Without && !lvl.records.empty()) continue;
             if (!std::all_of(filters.tags.begin(), filters.tags.end(), [&](int id) { return lvl.hasTag(id); })) continue;
+            if (std::any_of(filters.excludedTags.begin(), filters.excludedTags.end(), [&](int id) { return lvl.hasTag(id); })) continue;
             if (!query.matches(lvl)) continue;
 
             // En dernier : ces tests interrogent la sauvegarde du jeu.

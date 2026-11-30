@@ -156,6 +156,11 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
     if (!m_level->cleared && !completed) pills.push_back({ ill::T("Jamais battu", "Never beaten"), { 150, 40, 56 }, { 255, 224, 224 } });
     if (!m_level->cleared && m_level->recordPercent > 0.0)
         pills.push_back({ fmt::format("Record {}", ill::formatPercent(m_level->recordPercent)), { 98, 66, 160 }, ccWHITE });
+    // Tags que le site ajoute au nom du niveau ("Unreleased", "Top 1"...).
+    for (int id : m_level->tags) {
+        if (auto* tag = ill::ImpossibleLevelsAPI::get()->tag(id); tag && tag->inTitle)
+            pills.push_back({ tag->name, { 52, 58, 140 }, ccWHITE });
+    }
     if (auto added = m_level->addedString(); !added.empty())
         pills.push_back({ added, { 196, 140, 30 }, ccWHITE });
     if (auto len = m_level->lengthString(); !len.empty())

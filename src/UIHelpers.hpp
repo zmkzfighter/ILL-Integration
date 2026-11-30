@@ -60,7 +60,12 @@ namespace ill::ui {
         cocos2d::ccColor3B leadColor { 255, 255, 255 };
         cocos2d::ccColor3B valueColor { 255, 255, 255 };
         cocos2d::ccColor3B background = kRow;
+        std::vector<cocos2d::ccColor3B> titleColors;  // couleurs du pseudo sur le site
     };
+
+    // Une couleur, ou un degrade lettre par lettre ; eclaircit les teintes
+    // trop sombres pour les fonds du mod.
+    void colorLetters(cocos2d::CCLabelBMFont* label, std::vector<cocos2d::ccColor3B> const& colors);
 
     // Ligne de liste tactile, qui laisse defiler la liste qui la contient.
     cocos2d::CCNode* listRow(cocos2d::CCSize const& size, RowSpec const& spec, std::function<void()> action);

@@ -55,6 +55,12 @@ namespace ill {
         bool cbs = false;
         long long timestamp = 0;       // jour du passage, souvent inconnu
         long long addedTimestamp = 0;  // validation par la liste
+        int id = 0;
+        int rankSnapshot = 0;          // rang du niveau a la validation
+        double levelPointsSnapshot = 0.0;
+        std::string gameVersion;       // "2.2074", vide si inconnue
+        std::string profileSlug;       // profil impossiblelevels.com, vide si aucun
+        bool selectedWr = false;       // WR choisi par la liste
 
         double length() const { return end - start; }
         bool fromZero() const { return start <= 0.0; }
@@ -65,6 +71,9 @@ namespace ill {
         int id = 0;
         std::string name;
         std::string description;
+        bool inTitle = false;          // affiche entre crochets apres le nom
+        bool annotation = false;
+        bool difficulty = false;
     };
 
     struct Tier {
@@ -72,6 +81,10 @@ namespace ill {
         int firstRank = 0;
         int lastRank = 0;
         cocos2d::ccColor3B color { 255, 255, 255 };
+        cocos2d::ccColor3B color2 { 255, 255, 255 };
+        cocos2d::ccColor3B textColor { 255, 255, 255 };
+        bool gradient = false;         // color -> color2
+        std::string description;
     };
 
     struct LeaderboardEntry {
@@ -80,12 +93,18 @@ namespace ill {
         double points = 0.0;
         int records = 0;
         int place = 0;
+        std::string profileSlug;
     };
 
     struct RankChange {
         int oldRank = 0;
         int newRank = 0;
         long long timestamp = 0;
+        double oldRating = 0.0;
+        double newRating = 0.0;
+        std::string source;            // "manual_reorder", "rerate"...
+        std::string movedBy;
+        std::string movedByRole;
     };
 
     struct FormerTop {
@@ -117,7 +136,17 @@ namespace ill {
         double recordPercent = 0.0;    // meilleur passage depuis 0 %
         std::string songUrl;
         std::vector<int> tags;
-        std::vector<Record> records;   // du plus long au plus court
+        std::vector<Record> records;   // WR choisi, puis du plus long au plus court
+        std::vector<int> creatorIds;
+        std::vector<std::string> creators;  // equipe complete, vide si inconnue
+        std::string versionPublished;  // version de GD a la sortie
+        std::string songName;
+        double wrMinimum = 0.0;        // % minimum d'un record, 0 si aucun
+        double stableRank = 0.0;       // rang decimal
+        double pointsMultiplier = 1.0;
+        double pointsAdditive = 0.0;
+        int customTop1 = 0;            // listId du "Top 1 a sa sortie" impose par la liste
+        bool noNG = false;             // musique hors Newgrounds
 
         bool hasTag(int id) const;
 
@@ -151,6 +180,7 @@ namespace ill {
         int progress = 0;              // masque kProgress*
         RecordState records = RecordState::Any;
         std::vector<int> tags;         // tous exiges
+        std::vector<int> excludedTags; // aucun accepte
 
         int activeCount() const;
         bool operator==(Filters const&) const = default;
@@ -175,6 +205,9 @@ namespace ill {
         long long m_leaderboardTime = 0;
         std::unordered_map<int, std::vector<RankChange>> m_history;
         std::vector<FormerTop> m_formerTops;
+        std::unordered_map<std::string, std::vector<cocos2d::ccColor3B>> m_nameStyles;
+        int m_stylesState = 0;         // 0 rien, 1 en cours, 2 fini
+        std::vector<std::function<void()>> m_styleWaiters;
         std::vector<std::function<void()>> m_cacheWaiters;
         long long m_lastFetchTime = 0;
         bool m_diskTried = false;
@@ -205,11 +238,20 @@ namespace ill {
         void fetchLeaderboard(DataCallback<LeaderboardEntry> callback);
         void fetchRankHistory(int listId, DataCallback<RankChange> callback);
         void fetchFormerTops(DataCallback<FormerTop> callback);
+        // Couleurs de pseudo choisies sur le site : une couleur, un degrade ou
+        // l'arc-en-ciel. `callback` une fois charge, meme en echec.
+        void fetchNameStyles(std::function<void()> callback);
+        std::vector<cocos2d::ccColor3B> nameColors(std::string const& profileSlug) const;
+        std::string profileSlug(std::string const& player) const;  // vide si inconnu
 
         std::vector<Tag> const& tags() const { return m_tags; }
         std::vector<Tier> const& tiers() const { return m_tiers; }
         Tag const* tag(int id) const;
         Tier const* tierOf(int rank) const;
+        // Top 1 de la liste a la sortie du niveau, comme sur le site ;
+        // listId 0 si inconnu. Sans valeur imposee, il faut fetchFormerTops.
+        FormerTop topThen(ImpossibleLevel const& level) const;
+        std::string titleTags(ImpossibleLevel const& level) const;  // " [Unreleased]"
         LevelPtr byGameID(int levelID) const;
         LevelPtr byListID(int listId) const;
 

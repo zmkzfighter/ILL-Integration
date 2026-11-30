@@ -5,6 +5,8 @@
 #include "Lang.hpp"
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
+#include <Geode/ui/Button.hpp>
+#include <Geode/ui/MDPopup.hpp>
 #include <Geode/utils/web.hpp>
 #include <algorithm>
 #include <cstdlib>
@@ -19,6 +21,77 @@ namespace {
     std::string dateString(long long timestamp) {
         auto text = ill::formatDate(timestamp);
         return text.empty() ? ill::T("inconnue", "unknown") : text;
+    }
+
+    // Ligne "titre ... valeur" de l'onglet Info ; une valeur bleue se touche.
+    CCNode* infoRow(std::string const& title, std::string const& value, std::function<void()> action, ccColor3B color) {
+        CCSize size { 164.f, 13.f };
+        auto root = CCNode::create();
+        root->setContentSize(size);
+        root->setAnchorPoint({ 0.5f, 0.5f });
+
+        auto left = label(title, "bigFont.fnt", 0.28f, 66.f);
+        left->setAnchorPoint({ 0.f, 0.5f });
+        left->setColor(kMuted);
+        left->setPosition({ 6.f, size.height / 2.f });
+        root->addChild(left);
+
+        auto right = label(value, "bigFont.fnt", 0.28f, 88.f);
+        right->setAnchorPoint({ 1.f, 0.5f });
+        right->setColor(action ? ccColor3B { 125, 182, 255 } : color);
+        right->setPosition({ size.width - 6.f, size.height / 2.f });
+        root->addChild(right);
+
+        auto holder = CCNode::create();
+        holder->setContentSize(size);
+        if (!action) {
+            root->setPosition(size / 2.f);
+            holder->addChild(root);
+            return holder;
+        }
+        auto button = Button::createWithNode(root, [action = std::move(action)](Button*) { action(); });
+        button->setPosition(size / 2.f);
+        button->setScaleMultiplier(1.03f);
+        button->setSwallowTouches(false);
+        button->setDragCancelDistance(10.f);
+        holder->addChild(button);
+        return holder;
+    }
+
+    void showTags(std::string const& title, std::vector<ill::Tag> const& tags) {
+        std::string md;
+        for (auto const& tag : tags) {
+            md += "**" + tag.name + "**\n\n";
+            if (!tag.description.empty()) md += tag.description + "\n\n";
+        }
+        MDPopup::create(title, md, "OK")->show();
+    }
+
+    std::string sourceName(std::string const& source) {
+        if (source == "manual_reorder") return ill::T("Deplacement manuel", "Manual reorder");
+        if (source == "rerate") return ill::T("Nouvelle note", "Re-rate");
+        auto out = source;
+        std::replace(out.begin(), out.end(), '_', ' ');
+        return out;
+    }
+
+    void showRecord(ill::Record const& r, std::function<void()> openPlayer) {
+        std::string text;
+        auto line = [&](char const* name, std::string const& value) {
+            if (!value.empty()) text += fmt::format("<cy>{}</c> : {}\n", name, value);
+        };
+        line(ill::T("Passage", "Run"), r.runString());
+        line("FPS", r.fps > 0.0 ? fmt::format("{:.0f}{}", r.fps, r.cbs ? " (CBS)" : "") : "");
+        line("Points", r.points > 0.0 ? fmt::format("{:.2f}", r.points) : "");
+        line(ill::T("Version de GD", "GD version"), r.gameVersion);
+        line(ill::T("Rang du niveau alors", "Level rank then"), r.rankSnapshot > 0 ? fmt::format("#{}", r.rankSnapshot) : "");
+        line(ill::T("Points du niveau alors", "Level points then"), r.levelPointsSnapshot > 0.0 ? fmt::format("{:.2f}", r.levelPointsSnapshot) : "");
+        line(ill::T("Date du passage", "Date achieved"), ill::formatDate(r.timestamp));
+        line(ill::T("Valide le", "Accepted on"), ill::formatDate(r.addedTimestamp));
+        if (r.selectedWr) text += ill::T("<cg>WR choisi par la liste</c>", "<cg>WR chosen by the list</c>");
+        createQuickPopup(r.player, text, "OK", ill::T("Joueur", "Player"), [openPlayer](auto*, bool player) {
+            if (player && openPlayer) openPlayer();
+        });
     }
 
     void setUsable(CCMenuItemSpriteExtra* item, bool usable) {
@@ -185,7 +258,7 @@ void LevelDetailsPopup::refresh() {
     auto const& lvl = *level();
     auto progress = ill::UserData::get()->progress(lvl.levelID);
 
-    this->setTitle(lvl.name, "bigFont.fnt", 0.6f, 22.f);
+    this->setTitle(lvl.name + ill::ImpossibleLevelsAPI::get()->titleTags(lvl), "bigFont.fnt", 0.6f, 22.f);
     m_title->setLimitLabelWidth(kWidth - 140.f, 0.6f, 0.1f);
 
     if (m_content) m_content->removeFromParent();
@@ -285,7 +358,8 @@ void LevelDetailsPopup::refresh() {
 }
 
 void LevelDetailsPopup::buildInfo() {
-    auto const& lvl = *level();
+    auto current = level();
+    auto const& lvl = *current;
 
     auto rank = label(lvl.rank > 0 ? fmt::format("#{}", lvl.rank) : ill::T("Non classe", "Unranked"), "bigFont.fnt", 0.55f, 80.f);
     rank->setAnchorPoint({ 0.f, 0.5f });
@@ -298,52 +372,163 @@ void LevelDetailsPopup::buildInfo() {
     creator->setPosition({ 376.f, 193.f });
     m_content->addChild(creator);
 
-    std::string record = ill::T("aucun", "none");
-    if (!lvl.records.empty()) {
-        auto const& best = lvl.records.front();
-        record = fmt::format("{} {}", best.runString(), best.player);
-    }
-    auto added = lvl.addedString();
-    std::pair<char const*, std::string> rows[] = {
-        { ill::T("Monde", "World"), lvl.cleared ? ill::T("Deja battu", "Beaten") : ill::T("Jamais battu", "Never beaten") },
-        { "Record",        record },
-        { ill::T("Points / note", "Points / rating"), fmt::format("{:.0f} / {:.1f}", lvl.points, lvl.rating) },
-        { ill::T("Duree", "Length"), lvl.lengthString().empty() ? ill::T("inconnue", "unknown") : lvl.lengthString() },
-        { "FPS",           lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : ill::T("inconnu", "unknown") },
-        { "ID",            lvl.levelID > 0 ? std::to_string(lvl.levelID) : ill::T("inconnu", "unknown") },
-        { ill::T("Sortie", "Released"), dateString(lvl.publishedTimestamp) },
-        { ill::T("Ajout liste", "Added"), added.empty() ? dateString(lvl.addedTimestamp) : added },
-        { ill::T("Versions GD", "GD versions"), lvl.versions.empty() ? ill::T("non precise", "not specified") : lvl.versions },
-    };
-    float y = 175.f;
-    for (auto const& [title, value] : rows) {
-        auto left = label(title, "bigFont.fnt", 0.28f, 70.f);
-        left->setAnchorPoint({ 0.f, 0.5f });
-        left->setColor(kMuted);
-        left->setPosition({ 224.f, y });
-        m_content->addChild(left);
+    m_list = ScrollLayer::create({ 164.f, 120.f });
+    m_list->setPosition({ 300.f, 124.f });
+    m_content->addChild(m_list, 1);
+    fillInfo();
 
-        auto right = label(value, "bigFont.fnt", 0.28f, 88.f);
-        right->setAnchorPoint({ 1.f, 0.5f });
-        right->setPosition({ 376.f, y });
-        m_content->addChild(right);
-        y -= 12.8f;
+    // "Top 1 a sa sortie" vient de l'historique des top 1, charge a part.
+    if (lvl.customTop1 == 0 && lvl.publishedTimestamp > 0) {
+        Ref<LevelDetailsPopup> self = this;
+        auto listId = lvl.listId;
+        ill::ImpossibleLevelsAPI::get()->fetchFormerTops([self, listId](auto const&, std::string const&) {
+            if (!self->m_list || self->m_tab != Tab::Info || self->level()->listId != listId) return;
+            self->fillInfo();
+        });
     }
+}
+
+void LevelDetailsPopup::fillInfo() {
+    auto current = level();
+    auto const& lvl = *current;
+    auto* api = ill::ImpossibleLevelsAPI::get();
+    std::string unknown = ill::T("inconnu", "unknown");
+    Ref<LevelDetailsPopup> self = this;
+
+    std::vector<CCNode*> rows;
+    auto add = [&](std::string const& title, std::string const& value, std::function<void()> action = nullptr, ccColor3B color = ccWHITE) {
+        if (!value.empty()) rows.push_back(infoRow(title, value, std::move(action), color));
+    };
+    // Differe : la ligne touchee est detruite par refresh() ou la fermeture.
+    auto later = [self](std::function<void(LevelDetailsPopup*)> fn) -> std::function<void()> {
+        return [self, fn] { queueInMainThread([self, fn] { fn(self.data()); }); };
+    };
+    auto search = [&](std::string const& name) -> std::function<void()> {
+        if (!m_callbacks.creator) return nullptr;
+        return later([name](LevelDetailsPopup* popup) {
+            auto creator = popup->m_callbacks.creator;
+            popup->onClose(nullptr);
+            creator(name);
+        });
+    };
+
+    add(ill::T("Monde", "World"), lvl.cleared ? ill::T("Deja battu", "Beaten") : ill::T("Jamais battu", "Never beaten"),
+        nullptr, lvl.cleared ? kGreen : kYellow);
+    if (lvl.records.empty()) {
+        add("Record", ill::T("aucun", "none"));
+    } else {
+        auto const& best = lvl.records.front();
+        add("Record", fmt::format("{} {}", best.runString(), best.player), later([](LevelDetailsPopup* popup) {
+            popup->m_tab = Tab::Records;
+            popup->refresh();
+        }));
+    }
+    if (lvl.wrMinimum > 0.0) add(ill::T("Record minimum", "WR minimum"), ill::formatPercent(lvl.wrMinimum));
+    add("Points", fmt::format("{:.2f}", lvl.points));
+    if (lvl.pointsMultiplier != 1.0 || lvl.pointsAdditive != 0.0) {
+        add(ill::T("Bonus de points", "Points bonus"), fmt::format("x{:g}  {:+g}", lvl.pointsMultiplier, lvl.pointsAdditive));
+    }
+    add(ill::T("Note", "Rating"), fmt::format("{:.2f}", lvl.rating));
+    if (lvl.stableRank > 0.0) add(ill::T("Rang exact", "Exact rank"), fmt::format("{:.4f}", lvl.stableRank));
+    if (auto* tier = api->tierOf(lvl.rank)) {
+        std::function<void()> about;
+        if (!tier->description.empty()) {
+            about = [name = tier->name, text = tier->description] { MDPopup::create(name, text, "OK")->show(); };
+        }
+        add(ill::T("Palier", "Tier"), tier->name, about);
+    }
+    add(ill::T("Duree", "Length"), lvl.lengthString().empty() ? unknown : lvl.lengthString());
+    add("FPS", lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : unknown);
+    add("ID", lvl.levelID > 0 ? std::to_string(lvl.levelID) : unknown);
+
+    // Un toucher cherche les niveaux de la personne.
+    add(ill::T("Publieur", "Uploader"), lvl.creator, search(lvl.creator));
+    if (lvl.creators.size() > 4) {
+        std::string all;
+        for (auto const& name : lvl.creators) all += (all.empty() ? "" : ", ") + name;
+        std::string title = ill::T("Createurs", "Creators");
+        add(title, fmt::format("{}", lvl.creators.size()), [title, all] { MDPopup::create(title, all, "OK")->show(); });
+    } else if (!(lvl.creators.size() == 1 && lvl.creators[0] == lvl.creator)) {
+        for (size_t i = 0; i < lvl.creators.size(); i++) {
+            add(i == 0 ? ill::T("Createurs", "Creators") : "", lvl.creators[i], search(lvl.creators[i]));
+        }
+    }
+
+    add(ill::T("Sortie", "Released"), dateString(lvl.publishedTimestamp));
+    if (!lvl.versionPublished.empty()) add(ill::T("Publie en", "Published in"), "GD " + lvl.versionPublished);
+    add(ill::T("Possible en", "Possible in"), lvl.versions.empty() ? std::string(ill::T("non precise", "not specified")) : "GD " + lvl.versions);
+    auto added = lvl.addedString();
+    add(ill::T("Ajout liste", "Added"), added.empty() ? dateString(lvl.addedTimestamp) : added);
+    auto top = api->topThen(lvl);
+    if (top.listId > 0 && !top.name.empty()) {
+        add(ill::T("Top 1 a sa sortie", "Top 1 then"), top.name, [callbacks = m_callbacks, id = top.listId] {
+            if (auto ptr = ill::ImpossibleLevelsAPI::get()->byListID(id)) {
+                if (auto popup = LevelDetailsPopup::create({ ptr }, 0, callbacks)) popup->show();
+            }
+        });
+    }
+
+    std::string song = lvl.noNG ? "NoNG" : "Newgrounds";
+    if (!lvl.songName.empty()) song = lvl.songName + (lvl.noNG ? " (NoNG)" : "");
+    std::function<void()> listen;
+    if (!lvl.songUrl.empty()) listen = [url = lvl.songUrl] { web::openLinkInBrowser(url); };
+    add(ill::T("Musique", "Song"), song, listen);
+
+    // Groupes du site : difficulte, annotations, le reste.
+    std::vector<ill::Tag> difficulty, notes, others;
+    for (int id : lvl.tags) {
+        if (auto* tag = api->tag(id)) (tag->difficulty ? difficulty : tag->annotation ? notes : others).push_back(*tag);
+    }
+    auto tagRow = [&](std::string const& title, std::vector<ill::Tag> const& tags) {
+        if (tags.empty()) return;
+        std::string names;
+        for (auto const& tag : tags) names += (names.empty() ? "" : ", ") + tag.name;
+        add(title, names, [title, tags] { showTags(title, tags); });
+    };
+    tagRow(ill::T("Difficulte", "Difficulty"), difficulty);
+    tagRow("Annotations", notes);
+    tagRow("Tags", others);
+
+    add(ill::T("Page du site", "Website page"), "impossiblelevels.com", [id = lvl.listId] {
+        ill::ImpossibleLevelsAPI::openWebsite(fmt::format("/level/{}", id));
+    });
+    if (lvl.levelID > 0) {
+        add("GDBrowser", "gdbrowser.com", [id = lvl.levelID] {
+            web::openLinkInBrowser(fmt::format("https://gdbrowser.com/{}", id));
+        });
+    }
+
+    fillList(m_list, rows);
 }
 
 void LevelDetailsPopup::buildRecords() {
     auto current = level();
     std::vector<CCNode*> rows;
-    for (auto const& record : current->records) {
+    auto const& records = current->records;
+    // WR du site : choisi par la liste, sinon le passage qui va le plus loin.
+    size_t wr = 0;
+    for (size_t i = 1; i < records.size() && !records[0].selectedWr; i++) {
+        auto const& a = records[i];
+        auto const& b = records[wr];
+        if (a.end > b.end || (a.end == b.end && a.length() > b.length())) wr = i;
+    }
+    for (size_t i = 0; i < records.size(); i++) {
+        auto const& record = records[i];
         RowSpec spec;
+        if (i == wr) {
+            spec.lead = "WR";
+            spec.leadColor = kYellow;
+        }
         spec.title = record.player;
         spec.subtitle = record.fps > 0.0 ? fmt::format("{:.0f} FPS{}", record.fps, record.cbs ? " CBS" : "") : "";
         auto date = ill::formatDate(record.timestamp > 0 ? record.timestamp : record.addedTimestamp);
         if (!date.empty()) spec.subtitle += (spec.subtitle.empty() ? "" : "  -  ") + date;
         spec.value = record.runString();
         spec.valueColor = record.length() >= 100.0 ? kGreen : kYellow;
-        rows.push_back(listRow({ 164.f, 32.f }, spec, [this, player = record.player] {
-            if (auto popup = PlayerPopup::create(player, m_callbacks)) popup->show();
+        rows.push_back(listRow({ 164.f, 32.f }, spec, [record, callbacks = m_callbacks] {
+            showRecord(record, [player = record.player, callbacks] {
+                if (auto popup = PlayerPopup::create(player, callbacks)) popup->show();
+            });
         }));
         if (record.videoUrl.starts_with("http")) {
             RowSpec video;
@@ -373,12 +558,35 @@ void LevelDetailsPopup::buildHistory() {
         std::vector<CCNode*> rows;
         for (auto const& change : changes) {
             RowSpec spec;
-            bool up = change.newRank < change.oldRank;
-            spec.title = fmt::format("#{} > #{}", change.oldRank, change.newRank);
+            bool moved = change.oldRank != change.newRank;
+            double delta = change.newRating - change.oldRating;
+            if (moved) {
+                bool up = change.newRank < change.oldRank;
+                spec.title = fmt::format("#{} > #{}", change.oldRank, change.newRank);
+                spec.value = fmt::format("{}{}", up ? "+" : "-", std::abs(change.oldRank - change.newRank));
+                spec.valueColor = up ? kGreen : kRed;
+            } else {
+                spec.title = fmt::format(fmt::runtime(ill::T("Note {:.2f}", "Rating {:.2f}")), change.newRating);
+                spec.value = fmt::format("{:+.2f}", delta);
+                spec.valueColor = delta > 0.0 ? kGreen : kRed;
+            }
             spec.subtitle = ill::formatDate(change.timestamp);
-            spec.value = fmt::format("{}{}", up ? "+" : "-", std::abs(change.oldRank - change.newRank));
-            spec.valueColor = up ? kGreen : kRed;
-            rows.push_back(listRow({ 164.f, 28.f }, spec, nullptr));
+            auto source = sourceName(change.source);
+            if (!source.empty()) spec.subtitle += (spec.subtitle.empty() ? "" : "  -  ") + source;
+
+            std::string text = fmt::format("<cy>{}</c> : #{} > #{}\n", ill::T("Rang", "Rank"), change.oldRank, change.newRank);
+            if (change.oldRating != 0.0 || change.newRating != 0.0) {
+                text += fmt::format("<cy>{}</c> : {:.4f} > {:.4f}\n", ill::T("Note", "Rating"), change.oldRating, change.newRating);
+            }
+            if (!source.empty()) text += fmt::format("<cy>{}</c> : {}\n", ill::T("Type", "Type"), source);
+            if (!change.movedBy.empty()) {
+                text += fmt::format("<cy>{}</c> : {}{}\n", ill::T("Par", "By"), change.movedBy,
+                    change.movedByRole.empty() ? "" : " (" + change.movedByRole + ")");
+            }
+            text += fmt::format("<cy>{}</c> : {}", "Date", dateString(change.timestamp));
+            rows.push_back(listRow({ 164.f, 28.f }, spec, [text] {
+                createQuickPopup(ill::T("Changement", "Change"), text, "OK");
+            }));
         }
         if (rows.empty()) fillListMessage(self->m_list, ill::T("Aucun changement de rang", "No rank changes"));
         else {
@@ -394,7 +602,7 @@ void LevelDetailsPopup::buildTags() {
     for (int id : level()->tags) {
         auto* tag = ill::ImpossibleLevelsAPI::get()->tag(id);
         if (!tag) continue;
-        auto node = pill(tag->name, kPillDark, kMuted);
+        auto node = tag->annotation ? pill(tag->name, kPillDark, kMuted) : pill(tag->name, { 52, 58, 140 }, ccWHITE);
         float width = node->getContentSize().width;
         if (x + width > kWidth - 18.f) break;
         node->setPosition({ x, 54.f });

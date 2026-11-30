@@ -123,11 +123,15 @@ bool FilterPopup::init(ill::Filters const& filters, ApplyCallback apply, CountCa
     }
     // Cree avec son texte le plus long, qui fixe la largeur du bouton.
     addChip(ill::T("Tags : 00", "Tags: 00"), x, 84.f,
-        [this] { return !m_filters.tags.empty(); },
+        [this] { return !m_filters.tags.empty() || !m_filters.excludedTags.empty(); },
         [this] {
             Ref<FilterPopup> self = this;
-            auto popup = TagPopup::create(m_filters.tags, [self](std::vector<int> const& tags) {
-                self->m_filters.tags = tags;
+            auto selected = m_filters.tags;
+            for (int id : m_filters.excludedTags) selected.push_back(-id);
+            auto popup = TagPopup::create(selected, [self](std::vector<int> const& tags) {
+                self->m_filters.tags.clear();
+                self->m_filters.excludedTags.clear();
+                for (int id : tags) (id > 0 ? self->m_filters.tags : self->m_filters.excludedTags).push_back(std::abs(id));
                 self->refresh();
             });
             if (popup) popup->show();
@@ -203,8 +207,9 @@ void FilterPopup::refresh() {
         chip.background->setColor(chip.active() ? kAccent : kPanel);
     }
     if (m_tagLabel) {
-        m_tagLabel->setString(m_filters.tags.empty()
-            ? "Tags..." : fmt::format(fmt::runtime(ill::T("Tags : {}", "Tags: {}")), m_filters.tags.size()).c_str());
+        auto count = m_filters.tags.size() + m_filters.excludedTags.size();
+        m_tagLabel->setString(count == 0
+            ? "Tags..." : fmt::format(fmt::runtime(ill::T("Tags : {}", "Tags: {}")), count).c_str());
     }
     if (m_countLabel && m_count) {
         auto count = m_count(m_filters);
@@ -229,7 +234,7 @@ bool TagPopup::init(std::vector<int> selected, std::function<void(std::vector<in
     if (!Popup::init(400.f, 270.f, "GJ_square02.png")) return false;
     m_selected = std::move(selected);
     this->setID("TagPopup"_spr);
-    this->setTitle(ill::T("Tags exiges", "Required tags"));
+    this->setTitle(ill::T("Tags : bleu exige, rouge exclut", "Tags: blue required, red excluded"));
 
     auto* api = ill::ImpossibleLevelsAPI::get();
     std::unordered_map<int, int> uses;
@@ -265,17 +270,26 @@ bool TagPopup::init(std::vector<int> selected, std::function<void(std::vector<in
         auto node = CCNode::create();
         node->setContentSize(size);
         node->setAnchorPoint({ 0.5f, 0.5f });
-        auto isOn = [this, id = tag.id] { return std::find(m_selected.begin(), m_selected.end(), id) != m_selected.end(); };
-        auto chipBg = panel(size, isOn() ? kAccent : kRow);
+        // Un toucher exige le tag, le suivant l'exclut, le troisieme l'oublie.
+        auto state = [this, id = tag.id] {
+            if (std::find(m_selected.begin(), m_selected.end(), id) != m_selected.end()) return 1;
+            if (std::find(m_selected.begin(), m_selected.end(), -id) != m_selected.end()) return 2;
+            return 0;
+        };
+        auto colorOf = [](int s) { return s == 1 ? kAccent : s == 2 ? kRed : kRow; };
+        auto chipBg = panel(size, colorOf(state()));
         chipBg->setPosition(size / 2.f);
         node->addChild(chipBg);
         lbl->setPosition(size / 2.f);
         node->addChild(lbl);
 
-        auto button = Button::createWithNode(node, [this, id = tag.id, chipBg, isOn](Button*) {
-            if (isOn()) m_selected.erase(std::find(m_selected.begin(), m_selected.end(), id));
-            else m_selected.push_back(id);
-            chipBg->setColor(isOn() ? kAccent : kRow);
+        auto button = Button::createWithNode(node, [this, id = tag.id, chipBg, state, colorOf](Button*) {
+            int s = state();
+            std::erase(m_selected, id);
+            std::erase(m_selected, -id);
+            if (s == 0) m_selected.push_back(id);
+            else if (s == 1) m_selected.push_back(-id);
+            chipBg->setColor(colorOf(state()));
         });
         button->setSwallowTouches(false);
         button->setDragCancelDistance(10.f);

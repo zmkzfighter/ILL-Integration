@@ -41,6 +41,7 @@ public:
 };
 
 // Choix de plusieurs tags ; chacun affiche son nombre de niveaux.
+// Tags exiges (id) et exclus (-id) dans un seul vecteur.
 class TagPopup : public geode::Popup {
 protected:
     std::vector<int> m_selected;
