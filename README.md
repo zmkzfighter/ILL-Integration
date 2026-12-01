@@ -13,22 +13,30 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
   place sans recouvrir les autres boutons.
 - **Écran complet** avec :
   - Onglets **Tous / Nouveautés / Favoris / Ma progression**.
-  - **Recherche** par nom, créateur, ID, `#rang` ou `@créateur`.
+  - **Recherche** par nom, créateur, ID, `#rang` ou `@créateur` (tous les
+    créateurs d'un niveau, pas seulement celui qui l'a publié).
   - **Filtres** : rang, monde (jamais battu / déjà battu par quelqu'un),
-    jouables, FPS, durée, avec / sans record, tags, ta progression (pas joués /
+    jouables, FPS, durée, avec / sans record, tags exigés **ou exclus**, ta progression (pas joués /
     en cours / réussis, cumulables) — avec le nombre de niveaux en direct.
   - **Paliers** de la liste : en-têtes colorés, avancement personnel par
     palier, accès direct. Le palier actif s'affiche en haut à gauche, la
-    croix ou « Toute la liste » le retire.
+    croix ou « Toute la liste » le retire. Dégradés et descriptions des
+    paliers du site (bouton **i**).
   - **Communauté** : classement des joueurs (avec ta place), derniers records,
-    anciens numéros 1, page de chaque joueur.
+    anciens numéros 1, page de chaque joueur. Pseudos aux couleurs choisies
+    sur le site et lien vers le **profil** impossiblelevels.com.
   - **Tri** en un clic, **aller à une page**, **niveau au hasard**.
   - Bandeau des trois **derniers ajouts** en haut de l'onglet "Tous".
   - Sur chaque ligne : **image complète du niveau en fond** (comme sur le
     site, réglage "Image du niveau en fond"), vignette, pourcentage personnel, étiquettes, **favori**
-    et **Jouer**. Toucher la ligne ouvre la **fiche du niveau** (infos
-    complètes, records et leurs vidéos, historique du rang, tags, musique,
-    copie de l'ID, autres niveaux du créateur, flèches pour passer au suivant).
+    et **Jouer**, plus les tags que le site ajoute au nom (Unreleased, Top 1...).
+    Toucher la ligne ouvre la **fiche du niveau** : toutes les données du
+    site (créateurs, WR choisi et record minimum, points et bonus, note, rang
+    exact, palier, « publié en », « possible en », Top 1 à sa sortie, NoNG,
+    tags par catégorie avec leurs descriptions, liens vers le site et
+    GDBrowser), records détaillés (version de GD, points, rang du niveau à la
+    validation) et leurs vidéos, historique du rang et de la note (type de
+    changement, auteur), flèches pour passer au suivant.
   - Annonce des nouveaux niveaux depuis ta dernière visite.
   - Onglet, tri et filtres mémorisés ; position conservée au retour d'un niveau.
   - Clavier : flèches pour changer de page ou de fiche, F5 pour actualiser.
@@ -90,7 +98,7 @@ if (auto rank = ill_integration::getRank(levelID)) {
 ## Données
 
 - La liste vient de `{api-base-url}/levels/details` (~440 Ko compressés), avec
-  repli sur `/levels`, puis `/tags` et `/tiers`. Elle est
+  repli sur `/levels`, puis `/tags`, `/tiers` et `/creators`. Elle est
   gardée sur le disque : l'écran s'ouvre aussitôt, même hors ligne, puis
   s'actualise en arrière-plan quand le cache a expiré.
 - Le JSON et les vignettes sont décodés hors du thread principal ; les

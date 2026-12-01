@@ -3,6 +3,7 @@
 #include "UIHelpers.hpp"
 #include "UserData.hpp"
 #include <Geode/ui/Button.hpp>
+#include <Geode/ui/MDPopup.hpp>
 #include <Geode/utils/web.hpp>
 #include <algorithm>
 #include <optional>
@@ -132,6 +133,7 @@ void CommunityPopup::select(Tab tab) {
 void CommunityPopup::showLeaderboard() {
     fillListMessage(m_list, ill::T("Chargement...", "Loading..."));
     Ref<CommunityPopup> self = this;
+    ImpossibleLevelsAPI::get()->fetchNameStyles([self] {
     ImpossibleLevelsAPI::get()->fetchLeaderboard([self](auto const& entries, std::string const& error) {
         if (self->m_tab != Tab::Leaderboard) return;
         if (!error.empty()) {
@@ -147,6 +149,7 @@ void CommunityPopup::showLeaderboard() {
             spec.lead = fmt::format("#{}", entry.place);
             spec.leadColor = rankColor(entry.place);
             spec.title = mine ? fmt::format(fmt::runtime(ill::T("{}  (toi)", "{}  (you)")), entry.name) : entry.name;
+            spec.titleColors = ImpossibleLevelsAPI::get()->nameColors(entry.profileSlug);
             spec.subtitle = fmt::format(fmt::runtime(ill::T(
                 entry.records > 1 ? "{} records" : "{} record",
                 entry.records != 1 ? "{} records" : "{} record")), entry.records);
@@ -174,6 +177,7 @@ void CommunityPopup::showLeaderboard() {
             fillList(self->m_list, rows);
             animateRows(self->m_list);
         }
+    });
     });
 }
 
@@ -236,7 +240,15 @@ bool PlayerPopup::init(std::string const& player, LevelDetailsPopup::Callbacks c
     if (!Popup::init(kWidth, kHeight, "GJ_square02.png")) return false;
     this->setID("PlayerPopup"_spr);
     this->setTitle(player, "bigFont.fnt", 0.6f, 22.f);
-    m_title->setLimitLabelWidth(kWidth - 90.f, 0.6f, 0.1f);
+    auto slug = ImpossibleLevelsAPI::get()->profileSlug(player);
+    m_title->setLimitLabelWidth(kWidth - (slug.empty() ? 90.f : 160.f), 0.6f, 0.1f);
+    colorLetters(m_title, ImpossibleLevelsAPI::get()->nameColors(slug));
+    if (!slug.empty()) {
+        auto profile = textButton(ill::T("Profil", "Profile"), { 58.f, 22.f }, kAccent, [slug] {
+            ImpossibleLevelsAPI::openWebsite("/profile/" + slug);
+        }, 0.32f);
+        m_buttonMenu->addChildAtPosition(profile, Anchor::TopRight, ccp(-40.f, -22.f));
+    }
 
     auto records = ImpossibleLevelsAPI::get()->recordsOf(player);
     size_t completed = 0;
@@ -281,6 +293,8 @@ namespace {
         int total = 0;
         int completed = 0;
         bool active = false;
+        ccColor3B color2 { 255, 255, 255 };
+        bool gradient = false;
     };
 
     // Ligne de palier : bande de couleur, nom, rangs, compteur et jauge.
@@ -311,7 +325,11 @@ namespace {
         bg->setPosition(size / 2.f);
         root->addChild(bg, -1);
 
-        auto bar = CCLayerColor::create({ tone.r, tone.g, tone.b, 255 }, 4.f, h - 14.f);
+        auto tone2 = liftDark(spec.color2);
+        CCLayerColor* bar = spec.gradient
+            ? CCLayerGradient::create({ tone.r, tone.g, tone.b, 255 }, { tone2.r, tone2.g, tone2.b, 255 })
+            : CCLayerColor::create({ tone.r, tone.g, tone.b, 255 });
+        bar->setContentSize({ 4.f, h - 14.f });
         bar->setPosition({ 9.f, 7.f });
         root->addChild(bar);
 
@@ -387,6 +405,20 @@ bool TierPopup::init(SelectCallback select, int activeFirstRank) {
     this->setID("TierPopup"_spr);
     this->setTitle(ill::T("Paliers de la liste", "List tiers"));
 
+    auto infoIcon = CCSprite::createWithSpriteFrameName("GJ_infoIcon_001.png");
+    if (infoIcon) {
+        infoIcon->setScale(0.75f);
+        auto info = CCMenuItemExt::createSpriteExtra(infoIcon, [](auto*) {
+            std::string md;
+            for (auto const& tier : ImpossibleLevelsAPI::get()->tiers()) {
+                md += fmt::format("**{}** (#{} - #{})\n\n", tier.name, tier.firstRank, tier.lastRank);
+                if (!tier.description.empty()) md += tier.description + "\n\n";
+            }
+            if (!md.empty()) MDPopup::create(ill::T("Paliers", "Tiers"), md, "OK")->show();
+        });
+        m_buttonMenu->addChildAtPosition(info, Anchor::TopRight, ccp(-22.f, -22.f));
+    }
+
     auto* api = ImpossibleLevelsAPI::get();
     auto list = addList(m_mainLayer, 20.f, kHeight - 42.f);
     std::vector<CCNode*> rows;
@@ -421,9 +453,12 @@ bool TierPopup::init(SelectCallback select, int activeFirstRank) {
     }
     for (auto const& tier : api->tiers()) {
         auto [total, completed] = countIn(tier.firstRank, tier.lastRank);
-        add({ tier.name,
+        TierRowSpec spec { tier.name,
             fmt::format(fmt::runtime(ill::T("Rangs {} a {}  -  {} niveaux", "Ranks {} to {}  -  {} levels")), tier.firstRank, tier.lastRank, total),
-            tier.color, total, completed, tier.firstRank == activeFirstRank }, tier);
+            tier.color, total, completed, tier.firstRank == activeFirstRank };
+        spec.color2 = tier.color2;
+        spec.gradient = tier.gradient;
+        add(spec, tier);
     }
     if (rows.empty()) fillListMessage(list, ill::T("Paliers pas encore charges\nActualise la liste", "Tiers not loaded yet\nRefresh the list"));
     else {
