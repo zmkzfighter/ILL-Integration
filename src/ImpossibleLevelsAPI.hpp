@@ -127,7 +127,7 @@ namespace ill {
         double lengthSeconds = 0.0;
         double rating = 0.0;           // peut etre negative
         std::string videoUrl;
-        std::string bannerUrl;         // image complete (URL absolue), vide si video ou absente
+        std::string bannerUrl;         // image ou video du site (URL absolue), vide si absente
         long long publishedTimestamp = 0;  // sortie du niveau sur GD
         long long addedTimestamp = 0;      // ajout a la liste, 0 si inconnu
         bool cleared = false;
@@ -149,6 +149,10 @@ namespace ill {
         bool noNG = false;             // musique hors Newgrounds
 
         bool hasTag(int id) const;
+        // Createurs comme sur le site, abreges si trop longs ; sinon le publieur.
+        std::string creditsString() const;
+        // WR affiche par le site, nullptr sans record.
+        Record const* siteWr() const;
 
         static ImpossibleLevel fromJson(matjson::Value const& j);
 
@@ -247,6 +251,7 @@ namespace ill {
         std::vector<Tag> const& tags() const { return m_tags; }
         std::vector<Tier> const& tiers() const { return m_tiers; }
         Tag const* tag(int id) const;
+        char const* fpsUnit(ImpossibleLevel const& level) const;   // "TPS" (2.2) ou "FPS"
         Tier const* tierOf(int rank) const;
         // Top 1 de la liste a la sortie du niveau, comme sur le site ;
         // listId 0 si inconnu. Sans valeur imposee, il faut fetchFormerTops.

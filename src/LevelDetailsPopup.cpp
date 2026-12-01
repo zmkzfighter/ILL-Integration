@@ -438,7 +438,7 @@ void LevelDetailsPopup::fillInfo() {
         add(ill::T("Palier", "Tier"), tier->name, about);
     }
     add(ill::T("Duree", "Length"), lvl.lengthString().empty() ? unknown : lvl.lengthString());
-    add("FPS", lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : unknown);
+    add(api->fpsUnit(lvl), lvl.fps > 0.0 ? fmt::format("{:.0f}", lvl.fps) : unknown);
     add("ID", lvl.levelID > 0 ? std::to_string(lvl.levelID) : unknown);
 
     // Un toucher cherche les niveaux de la personne.

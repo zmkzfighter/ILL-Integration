@@ -54,31 +54,6 @@ namespace ill {
             return s;
         }
 
-        bool isVideoFile(std::string const& url) {
-            auto lower = lowered(url);
-            return lower.ends_with(".mp4") || lower.ends_with(".webm")
-                || lower.ends_with(".mov") || lower.ends_with(".gif");
-        }
-
-        std::string staticImageUrl(std::string const& url) {
-            if (url.empty() || isVideoFile(url)) return "";
-            return url.starts_with("http") ? url : "https://static.impossiblelevels.com/" + url;
-        }
-
-        std::string youtubeId(std::string const& link) {
-            if (link.find("youtu") == std::string::npos) return "";
-            for (std::string_view marker : { "v=", "youtu.be/", "/embed/", "/shorts/", "/live/" }) {
-                auto pos = link.find(marker);
-                if (pos == std::string::npos) continue;
-                auto id = link.substr(pos + marker.size(), 11);
-                bool valid = id.size() == 11 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
-                    return std::isalnum(c) || c == '-' || c == '_';
-                });
-                if (valid) return id;
-            }
-            return "";
-        }
-
         // Date ISO 8601 ou timestamp numerique -> epoch secondes.
         long long parseDateToEpoch(matjson::Value const& j, std::initializer_list<const char*> keys) {
             for (auto* key : keys) {
@@ -351,16 +326,11 @@ namespace ill {
         lvl.versions      = tryKeysStr(j, {"versionPossible"}, "");
         lvl.videoUrl      = tryKeysStr(j, {"showcaseLink"}, "");
 
-        // Une banniere video n'est pas lisible en jeu : on prend alors la
-        // miniature que le site affiche pour ce niveau, avec sa propre regle
-        // (image envoyee, sinon miniature YouTube de la video du niveau).
+        // Comme le fond des lignes du site : l'image ou la video envoyee.
+        // BannerCache tire une image des videos ; un GIF n'est pas decodable.
         auto banner = tryKeysStr(j, {"bannerUrl"}, "");
-        lvl.bannerUrl = staticImageUrl(banner);
-        if (lvl.bannerUrl.empty() && isVideoFile(banner)) {
-            lvl.bannerUrl = staticImageUrl(tryKeysStr(j, {"thumbnailUrl"}, ""));
-            if (auto id = youtubeId(lvl.videoUrl); lvl.bannerUrl.empty() && !id.empty()) {
-                lvl.bannerUrl = "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg";
-            }
+        if (!banner.empty() && !lowered(banner).ends_with(".gif")) {
+            lvl.bannerUrl = banner.starts_with("http") ? banner : "https://static.impossiblelevels.com/" + banner;
         }
 
         lvl.cleared = !tryKeysBool(j, {"uncleared"}, false);
@@ -433,6 +403,26 @@ namespace ill {
 
     bool ImpossibleLevel::hasTag(int id) const {
         return std::find(tags.begin(), tags.end(), id) != tags.end();
+    }
+
+    std::string ImpossibleLevel::creditsString() const {
+        if (creators.empty()) return creator;
+        std::string all;
+        for (auto const& name : creators) all += (all.empty() ? "" : ", ") + name;
+        if (all.size() <= 80 || creators.size() <= 2) return all;
+        return fmt::format(fmt::runtime(T("{}, {} et {} autres", "{}, {} and {} more")),
+                           creators[0], creators[1], creators.size() - 2);
+    }
+
+    Record const* ImpossibleLevel::siteWr() const {
+        if (records.empty()) return nullptr;
+        // Choisi par la liste, sinon le passage qui va le plus loin.
+        if (records[0].selectedWr) return &records[0];
+        auto const* wr = &records[0];
+        for (auto const& record : records) {
+            if (record.end > wr->end || (record.end == wr->end && record.length() > wr->length())) wr = &record;
+        }
+        return wr;
     }
 
     std::string Record::runString() const {
@@ -732,6 +722,14 @@ namespace ill {
             if (auto* t = tag(id); t && t->inTitle) out += " [" + t->name + "]";
         }
         return out;
+    }
+
+    char const* ImpossibleLevelsAPI::fpsUnit(ImpossibleLevel const& level) const {
+        // Le site parle de TPS pour les niveaux 2.2 (physique a pas fixe).
+        for (int id : level.tags) {
+            if (auto* t = tag(id); t && t->name == "2.2") return "TPS";
+        }
+        return "FPS";
     }
 
     Tag const* ImpossibleLevelsAPI::tag(int id) const {

@@ -208,7 +208,7 @@ void CommunityPopup::showFormerTops() {
             spec.lead = level ? fmt::format("#{}", level->rank) : "-";
             spec.leadColor = rankColor(level ? level->rank : 0);
             spec.title = level ? level->name : top.name;
-            spec.subtitle = level ? fmt::format(fmt::runtime(ill::T("par {}", "by {}")), level->creator)
+            spec.subtitle = level ? fmt::format(fmt::runtime(ill::T("par {}", "by {}")), level->creditsString())
                                   : ill::T("absent de la liste actuelle", "not in the current list");
             spec.value = ill::formatDate(top.timestamp);
             spec.valueColor = kMuted;

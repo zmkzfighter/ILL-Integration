@@ -42,7 +42,7 @@ namespace ill::explore {
         name->setPosition({ left + rankW, size.height * 0.74f });
         root->addChild(name);
 
-        auto creator = label(fmt::format(fmt::runtime(T("par {}", "by {}")), level->creator), "chatFont.fnt", 0.55f, width);
+        auto creator = label(fmt::format(fmt::runtime(T("par {}", "by {}")), level->creditsString()), "chatFont.fnt", 0.55f, width);
         creator->setColor(kMuted);
         creator->setAnchorPoint({ 0.f, 0.5f });
         creator->setPosition({ left, size.height * 0.45f });

@@ -10,6 +10,26 @@ using namespace ill::ui;
 
 namespace {
     constexpr float kButtonColumn = 78.f;
+    // FPS, duree et points a droite, comme sur le site.
+    constexpr float kStatsColumn = 66.f;
+
+    // "58s", "1m 15s" : format du site.
+    std::string siteLength(double seconds) {
+        int total = static_cast<int>(seconds + 0.5);
+        if (total < 60) return fmt::format("{}s", total);
+        return fmt::format("{}m {}s", total / 60, total % 60);
+    }
+
+    // "A", "A & B", "A, B, & C" : les tags de difficulte en une pastille.
+    std::string joinDifficulty(std::vector<std::string> const& names) {
+        if (names.size() == 2) return names[0] + " & " + names[1];
+        std::string out;
+        for (size_t i = 0; i < names.size(); i++) {
+            if (i > 0) out += i + 1 == names.size() ? ", & " : ", ";
+            out += names[i];
+        }
+        return out;
+    }
 
     // Les boutons sont dans une liste defilante : ils ne doivent ni avaler le
     // toucher, ni s'activer quand le doigt fait glisser la liste.
@@ -130,19 +150,32 @@ CCNode* ILLLevelCell::createContent(CCSize const& size, bool completed, int perc
         }
         textLeft = 58.f + thumbSize.width + 8.f;
     }
-    float textWidth = std::max(40.f, size.width - textLeft - 4.f);
+    float statsRight = size.width - 4.f;
+    float textWidth = std::max(40.f, size.width - textLeft - kStatsColumn - 6.f);
+
+    auto stat = [&](std::string const& text, float y, ccColor3B color) {
+        auto node = label(text, "bigFont.fnt", 0.26f, kStatsColumn);
+        node->setAnchorPoint({ 1.f, 0.5f });
+        node->setPosition({ statsRight, size.height * y });
+        node->setColor(color);
+        root->addChild(node);
+    };
+    if (m_level->fps > 0.0)
+        stat(fmt::format("{:.0f} {}", m_level->fps, ill::ImpossibleLevelsAPI::get()->fpsUnit(*m_level)), 0.76f, ccWHITE);
+    if (m_level->lengthSeconds > 0.0) stat(siteLength(m_level->lengthSeconds), 0.5f, kMuted);
+    stat(fmt::format("{:.2f} pts", m_level->points), 0.23f, { 110, 220, 120 });
 
     auto name = label(m_level->name, "bigFont.fnt", 0.38f, textWidth);
     name->setAnchorPoint({ 0.f, 0.5f });
     name->setPosition({ textLeft, size.height * 0.76f });
     root->addChild(name);
 
-    auto creator = label(fmt::format(fmt::runtime(ill::T("par {}", "by {}")), m_level->creator), "goldFont.fnt", 0.36f, textWidth);
+    auto creator = label(m_level->creditsString(), "goldFont.fnt", 0.36f, textWidth);
     creator->setAnchorPoint({ 0.f, 0.5f });
     creator->setPosition({ textLeft, size.height * 0.5f });
     root->addChild(creator);
 
-    addPills(root, textLeft, size.height * 0.23f, size.width - 2.f, completed, percent);
+    addPills(root, textLeft, size.height * 0.23f, statsRight - kStatsColumn - 2.f, completed, percent);
     return root;
 }
 
@@ -153,20 +186,36 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
 
     if (completed)                pills.push_back({ ill::T("Reussi", "Completed"), { 46, 150, 80 }, ccWHITE });
     else if (percent > 0)         pills.push_back({ fmt::format("{}%", percent), { 40, 96, 190 }, ccWHITE });
-    if (!m_level->cleared && !completed) pills.push_back({ ill::T("Jamais battu", "Never beaten"), { 150, 40, 56 }, { 255, 224, 224 } });
-    if (!m_level->cleared && m_level->recordPercent > 0.0)
-        pills.push_back({ fmt::format("Record {}", ill::formatPercent(m_level->recordPercent)), { 98, 66, 160 }, ccWHITE });
-    // Tags que le site ajoute au nom du niveau ("Unreleased", "Top 1"...).
+    if (auto* wr = m_level->siteWr())
+        pills.push_back({ fmt::format("WR {} - {}", wr->runString(), wr->player), { 98, 66, 160 }, ccWHITE });
+    else if (!m_level->cleared && !completed)
+        pills.push_back({ ill::T("Jamais battu", "Never beaten"), { 150, 40, 56 }, { 255, 224, 224 } });
+
+    auto* api = ill::ImpossibleLevelsAPI::get();
+    std::vector<ill::Tag const*> tags;
     for (int id : m_level->tags) {
-        if (auto* tag = ill::ImpossibleLevelsAPI::get()->tag(id); tag && tag->inTitle)
-            pills.push_back({ tag->name, { 52, 58, 140 }, ccWHITE });
+        if (auto* tag = api->tag(id)) tags.push_back(tag);
+    }
+    std::sort(tags.begin(), tags.end(), [](auto* a, auto* b) { return a->id < b->id; });
+
+    // Tags que le site ajoute au nom du niveau ("Unreleased", "Top 1"...).
+    for (auto* tag : tags) {
+        if (tag->inTitle) pills.push_back({ tag->name, { 52, 58, 140 }, ccWHITE });
     }
     if (auto added = m_level->addedString(); !added.empty())
         pills.push_back({ added, { 196, 140, 30 }, ccWHITE });
-    if (auto len = m_level->lengthString(); !len.empty())
-        pills.push_back({ len, kPillDark, kMuted });
-    if (m_level->fps > 0.0)       pills.push_back({ fmt::format("{:.0f} FPS", m_level->fps), kPillDark, kMuted });
-    pills.push_back({ fmt::format(fmt::runtime(ill::T("Note {:.1f}", "Rating {:.1f}")), m_level->rating), kPillDark, kMuted });
+
+    // Comme le site : difficulte en or, autres tags en bleu, annotations cachees.
+    std::vector<std::string> difficulty;
+    for (auto* tag : tags) {
+        if (tag->difficulty && !tag->inTitle) difficulty.push_back(tag->name);
+    }
+    if (!difficulty.empty())
+        pills.push_back({ joinDifficulty(difficulty), { 120, 92, 30 }, { 255, 222, 150 } });
+    for (auto* tag : tags) {
+        if (!tag->inTitle && !tag->annotation && !tag->difficulty)
+            pills.push_back({ tag->name, { 52, 58, 140 }, ccWHITE });
+    }
 
     for (auto const& item : pills) {
         auto node = pill(item.text, item.bg, item.fg);
@@ -246,7 +295,7 @@ Button* ILLLevelCell::createCard(ill::LevelPtr level, CCSize const& size, LevelC
     name->setPosition({ 7.f, 20.f });
     root->addChild(name, 2);
 
-    auto info = label(fmt::format(fmt::runtime(ill::T("#{}  par {}", "#{}  by {}")), level->rank, level->creator), "goldFont.fnt", 0.3f, size.width - 14.f);
+    auto info = label(fmt::format("#{}  {}", level->rank, level->creditsString()), "goldFont.fnt", 0.3f, size.width - 14.f);
     info->setAnchorPoint({ 0.f, 0.5f });
     info->setPosition({ 7.f, 9.f });
     root->addChild(info, 2);
