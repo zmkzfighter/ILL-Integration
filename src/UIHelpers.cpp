@@ -41,8 +41,8 @@ namespace ill::ui {
         return lbl;
     }
 
-    CCNode* pill(std::string const& text, ccColor3B bg, ccColor3B textColor) {
-        auto lbl = label(text, "bigFont.fnt", 0.24f);
+    CCNode* pill(std::string const& text, ccColor3B bg, ccColor3B textColor, float maxWidth) {
+        auto lbl = label(text, "bigFont.fnt", 0.24f, maxWidth > 9.f ? maxWidth - 9.f : 0.f);
         lbl->setColor(textColor);
 
         CCSize size { lbl->getScaledContentSize().width + 9.f, 11.f };

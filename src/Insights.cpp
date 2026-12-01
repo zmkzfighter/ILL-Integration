@@ -347,8 +347,8 @@ namespace ill {
         std::string out = fmt::format("**{}{}** - {} ({})", level.rank > 0 ? fmt::format("#{} ", level.rank) : std::string(), level.name,
             fmt::format(fmt::runtime(T("par {}", "by {}")), level.creditsString()), listName(level.list));
         if (level.levelID > 0) out += fmt::format(fmt::runtime(T("\nID : {}", "\nID: {}")), level.levelID);
-        if (!level.records.empty()) {
-            auto const& top = level.records.front();
+        if (auto const* wr = level.siteWr()) {
+            auto const& top = *wr;
             out += fmt::format(fmt::runtime(T("\nMeilleur record : {} par {}", "\nBest record: {} by {}")), top.runString(), top.player);
         }
         int best = bestPercent(level);
