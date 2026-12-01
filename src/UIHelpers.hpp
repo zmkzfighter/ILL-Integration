@@ -31,7 +31,7 @@ namespace ill::ui {
     // Petite etiquette arrondie, ancree a gauche au milieu.
     cocos2d::CCNode* pill(
         std::string const& text, cocos2d::ccColor3B bg,
-        cocos2d::ccColor3B textColor = { 255, 255, 255 });
+        cocos2d::ccColor3B textColor = { 255, 255, 255 }, float maxWidth = 0.f);
 
     // Vignette recadree pour remplir `size`. Le telechargement ne part qu'au
     // premier load().

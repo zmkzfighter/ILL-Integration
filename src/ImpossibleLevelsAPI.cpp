@@ -443,16 +443,12 @@ namespace ill {
                 if (record.fromZero()) lvl.recordPercent = std::max(lvl.recordPercent, record.end);
                 lvl.records.push_back(std::move(record));
             }
+            // Ordre de la fiche du site : passage le plus long d'abord, puis le plus loin.
             std::stable_sort(lvl.records.begin(), lvl.records.end(), [](auto const& a, auto const& b) {
-                if (a.fromZero() != b.fromZero()) return a.fromZero();
-                return a.length() > b.length();
+                if (a.length() != b.length()) return a.length() > b.length();
+                return a.end > b.end;
             });
-            // Le WR choisi par la liste passe devant, comme sur le site.
-            auto wr = std::find_if(lvl.records.begin(), lvl.records.end(), [](auto const& r) { return r.selectedWr; });
-            if (wr != lvl.records.end()) {
-                std::rotate(lvl.records.begin(), wr, wr + 1);
-                if (lvl.records.front().fromZero()) lvl.recordPercent = lvl.records.front().end;
-            }
+            if (auto* wr = lvl.siteWr(); wr && wr->selectedWr && wr->fromZero()) lvl.recordPercent = wr->end;
         }
 
         return lvl;
@@ -473,17 +469,20 @@ namespace ill {
 
     Record const* ImpossibleLevel::siteWr() const {
         if (records.empty()) return nullptr;
-        // Choisi par la liste, sinon le passage qui va le plus loin.
-        if (records[0].selectedWr) return &records[0];
+        // Comme le site : choisi par la liste, sinon le passage le plus long
+        // (a egalite, celui qui va le plus loin). Pas celui qui va le plus loin.
+        for (auto const& record : records) {
+            if (record.selectedWr) return &record;
+        }
         auto const* wr = &records[0];
         for (auto const& record : records) {
-            if (record.end > wr->end || (record.end == wr->end && record.length() > wr->length())) wr = &record;
+            if (record.length() > wr->length() || (record.length() == wr->length() && record.end > wr->end)) wr = &record;
         }
         return wr;
     }
 
     std::string Record::runString() const {
-        if (fromZero()) return formatPercent(end);
+        if (fromZero() || start == end) return formatPercent(end);
         return fmt::format("{:g}-{:g}%", start, end);
     }
 

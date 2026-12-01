@@ -417,7 +417,7 @@ void LevelDetailsPopup::fillInfo() {
     if (lvl.records.empty()) {
         add("Record", ill::T("aucun", "none"));
     } else {
-        auto const& best = lvl.records.front();
+        auto const& best = *lvl.siteWr();
         add("Record", fmt::format("{} {}", best.runString(), best.player), later([](LevelDetailsPopup* popup) {
             popup->m_tab = Tab::Records;
             popup->refresh();
@@ -505,17 +505,11 @@ void LevelDetailsPopup::buildRecords() {
     auto current = level();
     std::vector<CCNode*> rows;
     auto const& records = current->records;
-    // WR du site : choisi par la liste, sinon le passage qui va le plus loin.
-    size_t wr = 0;
-    for (size_t i = 1; i < records.size() && !records[0].selectedWr; i++) {
-        auto const& a = records[i];
-        auto const& b = records[wr];
-        if (a.end > b.end || (a.end == b.end && a.length() > b.length())) wr = i;
-    }
+    auto const* wr = current->siteWr();
     for (size_t i = 0; i < records.size(); i++) {
         auto const& record = records[i];
         RowSpec spec;
-        if (i == wr) {
+        if (&record == wr) {
             spec.lead = "WR";
             spec.leadColor = kYellow;
         }

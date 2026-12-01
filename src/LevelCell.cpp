@@ -165,10 +165,20 @@ CCNode* ILLLevelCell::createContent(CCSize const& size, bool completed, int perc
     if (m_level->lengthSeconds > 0.0) stat(siteLength(m_level->lengthSeconds), 0.5f, kMuted);
     stat(fmt::format("{:.2f} pts", m_level->points), 0.23f, { 110, 220, 120 });
 
-    auto name = label(m_level->name, "bigFont.fnt", 0.38f, textWidth);
+    // WR colle au nom comme sur le site : toujours affiche, le nom retrecit pour lui.
+    CCNode* wrPill = nullptr;
+    if (auto* wr = m_level->siteWr()) {
+        wrPill = pill(fmt::format("WR: {} - {}", wr->runString(), wr->player), { 98, 66, 160 }, ccWHITE, textWidth * 0.55f);
+    }
+    float nameWidth = wrPill ? std::max(30.f, textWidth - wrPill->getContentSize().width - 4.f) : textWidth;
+    auto name = label(m_level->name, "bigFont.fnt", 0.38f, nameWidth);
     name->setAnchorPoint({ 0.f, 0.5f });
     name->setPosition({ textLeft, size.height * 0.76f });
     root->addChild(name);
+    if (wrPill) {
+        wrPill->setPosition({ textLeft + name->getScaledContentSize().width + 4.f, size.height * 0.76f });
+        root->addChild(wrPill);
+    }
 
     auto creator = label(m_level->creditsString(), "goldFont.fnt", 0.36f, textWidth);
     creator->setAnchorPoint({ 0.f, 0.5f });
@@ -186,10 +196,6 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
 
     if (completed)                pills.push_back({ ill::T("Reussi", "Completed"), { 46, 150, 80 }, ccWHITE });
     else if (percent > 0)         pills.push_back({ fmt::format("{}%", percent), { 40, 96, 190 }, ccWHITE });
-    if (auto* wr = m_level->siteWr())
-        pills.push_back({ fmt::format("WR {} - {}", wr->runString(), wr->player), { 98, 66, 160 }, ccWHITE });
-    else if (!m_level->cleared && !completed)
-        pills.push_back({ ill::T("Jamais battu", "Never beaten"), { 150, 40, 56 }, { 255, 224, 224 } });
 
     auto* api = ill::ImpossibleLevelsAPI::of(*m_level);
     std::vector<ill::Tag const*> tags;
