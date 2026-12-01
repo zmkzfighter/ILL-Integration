@@ -77,7 +77,7 @@ class $modify(ILLPlayLayer, PlayLayer) {
         // Le cache disque peut ne pas etre lu encore : la reponse arrive
         // apres le chargement du niveau.
         WeakRef<ILLPlayLayer> weak = this;
-        ill::ImpossibleLevelsAPI::get()->ensureCached([weak, id = level->m_levelID.value()] {
+        ill::ImpossibleLevelsAPI::ensureAllCached([weak, id = level->m_levelID.value()] {
             // Cache pret : rappel immediat, avant que la scene ait ajoute le
             // PlayLayer. On attend donc la frame suivante.
             queueInMainThread([weak, id] {
@@ -89,7 +89,7 @@ class $modify(ILLPlayLayer, PlayLayer) {
 
     void setupILL(int levelID) {
         if (m_fields->level || m_isPlatformer) return;
-        m_fields->level = ill::ImpossibleLevelsAPI::get()->byGameID(levelID);
+        m_fields->level = ill::ImpossibleLevelsAPI::findByGameID(levelID);
         if (!m_fields->level) return;
         createHud();
         startAttempt(false);
@@ -384,19 +384,24 @@ class $modify(ILLPauseLayer, PauseLayer) {
         if (!Mod::get()->getSettingValue<bool>("pause-button")) return;
         auto* play = PlayLayer::get();
         if (!play || !play->m_level) return;
-        auto level = ill::ImpossibleLevelsAPI::get()->byGameID(play->m_level->m_levelID.value());
+        auto level = ill::ImpossibleLevelsAPI::findByGameID(play->m_level->m_levelID.value());
         auto menu = typeinfo_cast<CCMenu*>(this->getChildByID("right-button-menu"));
         if (!level || !menu) return;
 
         auto node = CCNode::create();
         node->setContentSize({ 40.f, 42.f });
         node->setAnchorPoint({ 0.5f, 0.5f });
-        if (auto logo = CCSprite::create("ill-logo.png"_spr)) {
+        if (level->list == ill::ListType::SLL) {
+            auto tag = label("SLL", "bigFont.fnt", 0.48f, 34.f);
+            tag->setColor({ 189, 67, 254 });
+            tag->setPosition({ 20.f, 26.f });
+            node->addChild(tag);
+        } else if (auto logo = CCSprite::create("ill-logo.png"_spr)) {
             limitNodeSize(logo, { 30.f, 30.f }, 1.f, 0.02f);
             logo->setPosition({ 20.f, 26.f });
             node->addChild(logo);
         }
-        auto rank = label(level->rank > 0 ? fmt::format("#{}", level->rank) : "ILL", "bigFont.fnt", 0.34f, 40.f);
+        auto rank = label(level->rank > 0 ? fmt::format("#{}", level->rank) : ill::listShortName(level->list), "bigFont.fnt", 0.34f, 40.f);
         rank->setColor(rankColor(level->rank));
         rank->setPosition({ 20.f, 6.f });
         node->addChild(rank, 1);
@@ -416,7 +421,7 @@ class $modify(ILLEndLevelLayer, EndLevelLayer) {
         EndLevelLayer::customSetup();
         auto* play = m_playLayer;
         if (!play || !play->m_level || play->m_isPracticeMode || play->m_isTestMode || !hudEnabled()) return;
-        auto level = ill::ImpossibleLevelsAPI::get()->byGameID(play->m_level->m_levelID.value());
+        auto level = ill::ImpossibleLevelsAPI::findByGameID(play->m_level->m_levelID.value());
         if (!level || !m_mainLayer) return;
 
         auto win = CCDirector::get()->getWinSize();
@@ -424,8 +429,8 @@ class $modify(ILLEndLevelLayer, EndLevelLayer) {
         banner->setPosition({ win.width / 2.f, win.height - 20.f });
 
         auto title = label(level->rank > 0
-                ? fmt::format(fmt::runtime(T("#{} de l'Impossible Levels List battu !", "Impossible Levels List #{} beaten!")), level->rank)
-                : std::string(T("Niveau de l'Impossible Levels List battu !", "Impossible Levels List level beaten!")),
+                ? fmt::format(fmt::runtime(T("{} #{} battu !", "{} #{} beaten!")), ill::listName(level->list), level->rank)
+                : fmt::format(fmt::runtime(T("Niveau {} battu !", "{} level beaten!")), ill::listShortName(level->list)),
             "goldFont.fnt", 0.6f, 330.f);
         title->setPositionY(4.f);
         banner->addChild(title);

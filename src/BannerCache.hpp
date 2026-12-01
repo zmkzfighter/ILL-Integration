@@ -12,8 +12,11 @@
 
 namespace ill {
 
-    // Image complete du niveau (comme sur impossiblelevels.com), reduite a une
-    // bande pour le fond des lignes de la liste. Cle : listId.
+    struct BannerBand;
+
+    // Banniere du niveau (comme sur impossiblelevels.com), image ou image
+    // tiree de la video, reduite a une bande pour le fond des lignes de la
+    // liste. Cle : listId.
     class BannerCache {
     protected:
         struct Entry {
@@ -37,6 +40,7 @@ namespace ill {
         void store(int key, cocos2d::CCTexture2D* tex);
         void pump();
         void fetch(int key);
+        void finish(int key, BannerBand band);
 
     public:
         static BannerCache* get();

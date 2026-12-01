@@ -29,6 +29,11 @@ namespace ill {
     enum class RecordState { Any, With, Without, COUNT };
     enum class LengthRange { Any, Under30s, Under1m, Under2m, Over2m, COUNT };
 
+    // Les deux listes du site, servies par la meme API (`listType`).
+    enum class ListType { ILL, SLL };
+    char const* listName(ListType type);        // "Impossible Levels List"
+    char const* listShortName(ListType type);   // "ILL"
+
     // Progression du joueur (sauvegarde du jeu), cumulable ; 0 = tous.
     inline constexpr int kProgressNotPlayed = 1;
     inline constexpr int kProgressStarted = 2;
@@ -115,7 +120,8 @@ namespace ill {
     };
 
     struct ImpossibleLevel {
-        int listId = 0;                // `id` cote API, croit a chaque ajout
+        int listId = 0;                // `id` cote API, croit a chaque ajout, unique entre les listes
+        ListType list = ListType::ILL;
         int rank = 0;                  // 0 = inconnu
         int levelID = 0;               // 0 si l'API renvoie "N/A"
         std::string name = "Inconnu";
@@ -127,7 +133,7 @@ namespace ill {
         double lengthSeconds = 0.0;
         double rating = 0.0;           // peut etre negative
         std::string videoUrl;
-        std::string bannerUrl;         // image complete (URL absolue), vide si video ou absente
+        std::string bannerUrl;         // image ou video du site (URL absolue), vide si absente
         long long publishedTimestamp = 0;  // sortie du niveau sur GD
         long long addedTimestamp = 0;      // ajout a la liste, 0 si inconnu
         bool cleared = false;
@@ -149,6 +155,10 @@ namespace ill {
         bool noNG = false;             // musique hors Newgrounds
 
         bool hasTag(int id) const;
+        // Createurs comme sur le site, abreges si trop longs ; sinon le publieur.
+        std::string creditsString() const;
+        // WR affiche par le site, nullptr sans record.
+        Record const* siteWr() const;
 
         static ImpossibleLevel fromJson(matjson::Value const& j);
 
@@ -196,6 +206,7 @@ namespace ill {
         using Callback = std::function<void(Result const&)>;
 
     protected:
+        ListType m_type;
         LevelList m_levels;
         std::vector<Tag> m_tags;
         std::vector<Tier> m_tiers;
@@ -219,9 +230,23 @@ namespace ill {
         void notify(Result const& result);
         void adopt(ListData&& data);
         bool isFresh() const;
+        std::string route(std::string const& path) const;   // + listType=SLL
+
+        explicit ImpossibleLevelsAPI(ListType type) : m_type(type) {}
 
     public:
+        // Liste affichee, choix sauvegarde ; get(type) pour une liste precise.
         static ImpossibleLevelsAPI* get();
+        static ImpossibleLevelsAPI* get(ListType type);
+        static ImpossibleLevelsAPI* of(ImpossibleLevel const& level) { return get(level.list); }
+        static ListType active();
+        static void setActive(ListType type);
+        ListType type() const { return m_type; }
+
+        // Niveau du jeu dans la liste affichee, sinon dans l'autre.
+        static LevelPtr findByGameID(int levelID);
+        // ensureCached pour les deux listes.
+        static void ensureAllCached(std::function<void()> callback);
 
         // `callback` arrive sur le thread principal, une ou deux fois : le
         // cache d'abord (`pending`), puis la reponse du reseau.
@@ -247,6 +272,7 @@ namespace ill {
         std::vector<Tag> const& tags() const { return m_tags; }
         std::vector<Tier> const& tiers() const { return m_tiers; }
         Tag const* tag(int id) const;
+        char const* fpsUnit(ImpossibleLevel const& level) const;   // "TPS" (2.2) ou "FPS"
         Tier const* tierOf(int rank) const;
         // Top 1 de la liste a la sortie du niveau, comme sur le site ;
         // listId 0 si inconnu. Sans valeur imposee, il faut fetchFormerTops.
@@ -272,7 +298,8 @@ namespace ill {
 
         LevelList const& cached() const { return m_levels; }
 
-        static void openWebsite(std::string const& path = "");
+        // Page de cette liste sur le site ("/silent/..." pour la SLL).
+        void openWebsite(std::string const& path = "") const;
     };
 
 }

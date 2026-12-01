@@ -1,24 +1,40 @@
 #include "BannerCache.hpp"
+#include "VideoFrame.hpp"
 #include <Geode/utils/async.hpp>
+#include <Geode/utils/file.hpp>
 #include <Geode/utils/web.hpp>
 #include <arc/future/Future.hpp>
+#include <asp/fs/fs.hpp>
 #include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <mutex>
+#include <thread>
 
 using namespace geode::prelude;
 
 namespace ill {
+
+    struct BannerBand {
+        std::vector<uint8_t> pixels;   // RGBA8888, alpha non premultiplie
+        int width = 0;
+        int height = 0;
+        bool missing = false;
+    };
 
     namespace {
         // Proche du format d'une ligne : seule cette bande part sur le GPU,
         // une image entiere pesait jusqu'a 3 Mo en memoire.
         constexpr float kAspect = 10.f;
         constexpr int kMaxWidth = 1024;
+        // Apres l'eventuel fondu d'ouverture de la video.
+        constexpr double kFrameSeconds = 1.0;
 
-        struct Band {
-            std::vector<uint8_t> pixels;   // RGBA8888, alpha non premultiplie
-            int width = 0;
-            int height = 0;
-            bool missing = false;
+        struct VideoFetch {
+            BannerBand band;
+            asp::fs::Path video;
+            asp::fs::Path bandFile;
+            bool decode = false;       // video sur le disque, image a extraire
         };
 
         float smooth(float from, float to, float t) {
@@ -28,13 +44,8 @@ namespace ill {
 
         // Recadre le centre, reduit par moyenne de blocs et efface le bord
         // gauche, sous le rang et la vignette de la ligne.
-        void toBand(CCImage* image, Band& out) {
-            int w = image->getWidth();
-            int h = image->getHeight();
-            auto* src = image->getData();
+        void toBand(uint8_t const* src, int w, int h, int bpp, BannerBand& out) {
             if (!src || w <= 0 || h <= 0) return;
-            // Meme convention que CCTexture2D::initWithImage.
-            int bpp = image->hasAlpha() ? 4 : 3;
 
             int cw = w;
             int ch = std::max(1, static_cast<int>(w / kAspect));
@@ -75,17 +86,60 @@ namespace ill {
             out.height = oh;
         }
 
+        std::string urlPath(std::string const& url) {
+            return url.substr(0, url.find_first_of("?#"));
+        }
+
+        bool isVideoUrl(std::string const& url) {
+            auto path = urlPath(url);
+            std::transform(path.begin(), path.end(), path.begin(), [](unsigned char c) { return std::tolower(c); });
+            return path.ends_with(".mp4") || path.ends_with(".webm") || path.ends_with(".mov") || path.ends_with(".m4v");
+        }
+
+        // Nom du fichier sur le CDN, extension gardee : Media Foundation et
+        // AVFoundation choisissent le decodeur d'apres elle.
+        std::string videoFileName(std::string const& url) {
+            auto path = urlPath(url);
+            auto name = path.substr(path.find_last_of('/') + 1);
+            for (auto& c : name) {
+                if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') c = '_';
+            }
+            if (name.size() > 120) name = name.substr(name.size() - 120);
+            return name;
+        }
+
+        // Bande deja extraite : "ILLB", largeur, hauteur, pixels RGBA.
+        ByteVector encodeBand(BannerBand const& band) {
+            ByteVector out(12 + band.pixels.size());
+            auto w = static_cast<uint32_t>(band.width);
+            auto h = static_cast<uint32_t>(band.height);
+            std::memcpy(out.data(), "ILLB", 4);
+            std::memcpy(out.data() + 4, &w, 4);
+            std::memcpy(out.data() + 8, &h, 4);
+            std::memcpy(out.data() + 12, band.pixels.data(), band.pixels.size());
+            return out;
+        }
+
+        bool decodeBand(ByteVector const& data, BannerBand& out) {
+            if (data.size() < 12 || std::memcmp(data.data(), "ILLB", 4) != 0) return false;
+            uint32_t w = 0, h = 0;
+            std::memcpy(&w, data.data() + 4, 4);
+            std::memcpy(&h, data.data() + 8, 4);
+            if (w == 0 || h == 0 || w > 4096 || h > 4096) return false;
+            if (data.size() != 12 + static_cast<size_t>(w) * h * 4) return false;
+            out.pixels.assign(data.begin() + 12, data.end());
+            out.width = static_cast<int>(w);
+            out.height = static_cast<int>(h);
+            return true;
+        }
+
         // Telechargement, decodage et reduction hors du thread principal.
-        arc::Future<Band> downloadBand(std::string url) {
-            Band out;
+        arc::Future<BannerBand> downloadImageBand(std::string url) {
+            BannerBand out;
             auto req = web::WebRequest();
             req.userAgent("ImpossibleLevelsGeodeMod/1.2");
             req.timeout(asp::Duration::fromSecs(20));
             auto res = co_await req.get(url);
-            // Comme le site : toutes les videos n'ont pas de miniature HD.
-            if (!res.ok() && url.ends_with("/maxresdefault.jpg")) {
-                co_return co_await downloadBand(url.substr(0, url.size() - 18) + "/hqdefault.jpg");
-            }
             if (!res.ok()) {
                 out.missing = res.code() == 404 || res.code() == 403;
                 co_return out;
@@ -93,11 +147,58 @@ namespace ill {
             auto data = std::move(res).data();
             auto* image = new CCImage();
             if (image->initWithImageData(const_cast<uint8_t*>(data.data()), static_cast<int>(data.size()))) {
-                toBand(image, out);
+                // Meme convention que CCTexture2D::initWithImage.
+                toBand(image->getData(), image->getWidth(), image->getHeight(), image->hasAlpha() ? 4 : 3, out);
             }
             delete image;
             if (out.pixels.empty()) out.missing = true;
             co_return out;
+        }
+
+        // Bande deja extraite d'une session precedente, sinon la video
+        // entiere sur le disque pour le decodeur du systeme.
+        arc::Future<VideoFetch> downloadVideo(std::string url, asp::fs::Path dir, std::string name) {
+            VideoFetch out;
+            out.video = dir / name;
+            out.bandFile = dir / (name + ".band");
+            if (auto bytes = file::readBinary(out.bandFile); bytes.isOk() && decodeBand(bytes.unwrap(), out.band)) {
+                co_return out;
+            }
+
+            auto req = web::WebRequest();
+            req.userAgent("ImpossibleLevelsGeodeMod/1.2");
+            req.timeout(asp::Duration::fromSecs(120));
+            auto res = co_await req.get(url);
+            if (!res.ok()) {
+                out.band.missing = res.code() == 404 || res.code() == 403;
+                co_return out;
+            }
+            auto data = std::move(res).data();
+            (void)file::createDirectoryAll(dir);
+            if (file::writeBinary(out.video, data).isErr()) {
+                out.band.missing = true;
+                co_return out;
+            }
+            out.decode = true;
+            co_return out;
+        }
+
+        // Une video a la fois : chaque image pleine pese plusieurs Mo.
+        std::mutex s_decodeMutex;
+
+        BannerBand videoBand(asp::fs::Path const& video, asp::fs::Path const& bandFile) {
+            BannerBand band;
+            {
+                std::lock_guard lock(s_decodeMutex);
+                VideoFrame frame;
+                if (readVideoFrame(video.native(), kFrameSeconds, frame)) {
+                    toBand(frame.pixels.data(), frame.width, frame.height, 4, band);
+                }
+            }
+            (void)asp::fs::remove(video);
+            if (band.pixels.empty()) band.missing = true;
+            else (void)file::writeBinarySafe(bandFile, encodeBand(band));
+            return band;
         }
     }
 
@@ -153,35 +254,58 @@ namespace ill {
 
     void BannerCache::fetch(int key) {
         m_inFlight.insert(key);
-        async::spawn(downloadBand(m_urls[key]), [this, key](Band band) {
-            m_inFlight.erase(key);
+        auto const& url = m_urls[key];
+        if (!isVideoUrl(url)) {
+            async::spawn(downloadImageBand(url), [this, key](BannerBand band) {
+                finish(key, std::move(band));
+            });
+            return;
+        }
 
-            CCTexture2D* tex = nullptr;
-            if (!band.pixels.empty()) {
-                tex = new CCTexture2D();
-                CCSize size { static_cast<float>(band.width), static_cast<float>(band.height) };
-                if (tex->initWithData(band.pixels.data(), kCCTexture2DPixelFormat_RGBA8888,
-                                      band.width, band.height, size)) {
-                    tex->autorelease();
-                    store(key, tex);
-                } else {
-                    tex->release();
-                    tex = nullptr;
-                }
-            } else if (band.missing) {
-                m_missing.insert(key);
+        auto dir = Mod::get()->getSaveDir() / "banner-frames";
+        async::spawn(downloadVideo(url, dir, videoFileName(url)), [this, key](VideoFetch fetched) {
+            if (!fetched.decode) {
+                finish(key, std::move(fetched.band));
+                return;
             }
-
-            auto it = m_waiters.find(key);
-            if (it != m_waiters.end()) {
-                auto callbacks = std::move(it->second);
-                m_waiters.erase(it);
-                for (auto& cb : callbacks) {
-                    if (cb && tex) cb(tex);
-                }
-            }
-            pump();
+            // Le decodage bloque plusieurs centaines de ms : fil dedie.
+            std::thread([this, key, video = fetched.video, bandFile = fetched.bandFile] {
+                auto band = videoBand(video, bandFile);
+                queueInMainThread([this, key, band = std::move(band)]() mutable {
+                    finish(key, std::move(band));
+                });
+            }).detach();
         });
+    }
+
+    void BannerCache::finish(int key, BannerBand band) {
+        m_inFlight.erase(key);
+
+        CCTexture2D* tex = nullptr;
+        if (!band.pixels.empty()) {
+            tex = new CCTexture2D();
+            CCSize size { static_cast<float>(band.width), static_cast<float>(band.height) };
+            if (tex->initWithData(band.pixels.data(), kCCTexture2DPixelFormat_RGBA8888,
+                                  band.width, band.height, size)) {
+                tex->autorelease();
+                store(key, tex);
+            } else {
+                tex->release();
+                tex = nullptr;
+            }
+        } else if (band.missing) {
+            m_missing.insert(key);
+        }
+
+        auto it = m_waiters.find(key);
+        if (it != m_waiters.end()) {
+            auto callbacks = std::move(it->second);
+            m_waiters.erase(it);
+            for (auto& cb : callbacks) {
+                if (cb && tex) cb(tex);
+            }
+        }
+        pump();
     }
 
 }

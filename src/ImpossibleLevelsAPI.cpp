@@ -54,31 +54,6 @@ namespace ill {
             return s;
         }
 
-        bool isVideoFile(std::string const& url) {
-            auto lower = lowered(url);
-            return lower.ends_with(".mp4") || lower.ends_with(".webm")
-                || lower.ends_with(".mov") || lower.ends_with(".gif");
-        }
-
-        std::string staticImageUrl(std::string const& url) {
-            if (url.empty() || isVideoFile(url)) return "";
-            return url.starts_with("http") ? url : "https://static.impossiblelevels.com/" + url;
-        }
-
-        std::string youtubeId(std::string const& link) {
-            if (link.find("youtu") == std::string::npos) return "";
-            for (std::string_view marker : { "v=", "youtu.be/", "/embed/", "/shorts/", "/live/" }) {
-                auto pos = link.find(marker);
-                if (pos == std::string::npos) continue;
-                auto id = link.substr(pos + marker.size(), 11);
-                bool valid = id.size() == 11 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
-                    return std::isalnum(c) || c == '-' || c == '_';
-                });
-                if (valid) return id;
-            }
-            return "";
-        }
-
         // Date ISO 8601 ou timestamp numerique -> epoch secondes.
         long long parseDateToEpoch(matjson::Value const& j, std::initializer_list<const char*> keys) {
             for (auto* key : keys) {
@@ -142,6 +117,8 @@ namespace ill {
                 if (!tryKeysBool(entry, {"visible"}, true)) continue;
                 Tier tier;
                 tier.name      = tryKeysStr(entry, {"name"}, "");
+                // La SLL n'a qu'un palier sans nom, sur toute la liste.
+                if (tier.name.find_first_not_of(" \t") == std::string::npos) continue;
                 tier.firstRank = static_cast<int>(tryKeysNum(entry, {"startValue"}, 0));
                 tier.lastRank  = static_cast<int>(tryKeysNum(entry, {"endValue"}, 0));
                 tier.color     = parseColor(tryKeysStr(entry, {"color1"}, ""));
@@ -157,7 +134,13 @@ namespace ill {
             return out;
         }
 
-        ListData parseList(std::string const& body) {
+        // Toutes les routes GET acceptent le choix de liste.
+        std::string withList(std::string route, ListType type) {
+            if (type != ListType::SLL) return route;
+            return route + (route.find('?') == std::string::npos ? "?" : "&") + "listType=SLL";
+        }
+
+        ListData parseList(std::string const& body, ListType type) {
             ListData out;
 
             auto jsonRes = matjson::parse(body);
@@ -200,6 +183,7 @@ namespace ill {
             for (auto const& entry : *arrPtr) {
                 auto lvl = ImpossibleLevel::fromJson(entry);
                 if (!lvl.visible) continue;
+                lvl.list = type;
                 // La recherche "@nom" trouve aussi les createurs non publieurs.
                 for (int id : lvl.creatorIds) {
                     if (auto it = creators.find(id); it != creators.end()) {
@@ -253,36 +237,36 @@ namespace ill {
 
         // Lecture et decodage (~3 Mo) restent hors du thread principal.
         // Parametres par valeur, la coroutine survit a l'appelant.
-        arc::Future<ListData> readCacheTask(asp::fs::Path path) {
+        arc::Future<ListData> readCacheTask(asp::fs::Path path, ListType type) {
             ListData out;
             auto body = file::readString(path);
             if (!body) {
                 out.error = "Pas de cache";
                 co_return out;
             }
-            out = parseList(body.unwrap());
+            out = parseList(body.unwrap(), type);
             co_return out;
         }
 
-        arc::Future<ListData> downloadTask(std::string base, asp::fs::Path path) {
+        arc::Future<ListData> downloadTask(std::string base, asp::fs::Path path, ListType type) {
             ListData out;
             // La route detaillee ajoute records, tags et points a la liste ;
             // sans elle, la liste simple suffit a faire tourner le mod.
-            auto levels = co_await getBody(base + "/levels/details?showHidden=false", 45);
-            if (!levels.error.empty()) levels = co_await getBody(base + "/levels", 45);
+            auto levels = co_await getBody(base + withList("/levels/details?showHidden=false", type), 45);
+            if (!levels.error.empty()) levels = co_await getBody(base + withList("/levels", type), 45);
             if (!levels.error.empty()) {
                 out.error = levels.error;
                 co_return out;
             }
-            auto tags  = co_await getBody(base + "/tags", 15);
-            auto tiers = co_await getBody(base + "/tiers", 15);
-            auto creators = co_await getBody(base + "/creators?includeHidden=true", 20);
+            auto tags  = co_await getBody(base + withList("/tags", type), 15);
+            auto tiers = co_await getBody(base + withList("/tiers", type), 15);
+            auto creators = co_await getBody(base + withList("/creators?includeHidden=true", type), 20);
 
             std::string body = "{\"levels\":" + levels.text
                 + ",\"tags\":" + arrayOrEmpty(tags.text)
                 + ",\"tiers\":" + arrayOrEmpty(tiers.text)
                 + ",\"creators\":" + arrayOrEmpty(creators.text) + "}";
-            out = parseList(body);
+            out = parseList(body, type);
             if (out.error.empty()) {
                 out.timestamp = static_cast<long long>(std::time(nullptr));
                 if (!file::writeStringSafe(path, body)) {
@@ -314,18 +298,66 @@ namespace ill {
             });
         }
 
-        asp::fs::Path cachePath() {
-            return Mod::get()->getSaveDir() / "levels-cache.json";
+        asp::fs::Path cachePath(ListType type) {
+            return Mod::get()->getSaveDir() / (type == ListType::SLL ? "levels-cache-sll.json" : "levels-cache.json");
         }
+
+        char const* cacheTimeKey(ListType type) {
+            return type == ListType::SLL ? "cache-time-sll" : "cache-time";
+        }
+
+        int s_activeList = -1;         // -1 : pas encore lu
+    }
+
+    char const* listName(ListType type) {
+        return type == ListType::SLL ? "Silent Levels List" : "Impossible Levels List";
+    }
+
+    char const* listShortName(ListType type) {
+        return type == ListType::SLL ? "SLL" : "ILL";
     }
 
     ImpossibleLevelsAPI* ImpossibleLevelsAPI::get() {
-        static auto* s_instance = new ImpossibleLevelsAPI();
-        return s_instance;
+        return get(active());
     }
 
-    void ImpossibleLevelsAPI::openWebsite(std::string const& path) {
-        geode::utils::web::openLinkInBrowser("https://impossiblelevels.com" + path);
+    ImpossibleLevelsAPI* ImpossibleLevelsAPI::get(ListType type) {
+        static auto* s_ill = new ImpossibleLevelsAPI(ListType::ILL);
+        static auto* s_sll = new ImpossibleLevelsAPI(ListType::SLL);
+        return type == ListType::SLL ? s_sll : s_ill;
+    }
+
+    ListType ImpossibleLevelsAPI::active() {
+        if (s_activeList < 0) {
+            s_activeList = Mod::get()->getSavedValue<std::string>("list-type", "ill") == "sll" ? 1 : 0;
+        }
+        return s_activeList == 1 ? ListType::SLL : ListType::ILL;
+    }
+
+    void ImpossibleLevelsAPI::setActive(ListType type) {
+        s_activeList = type == ListType::SLL ? 1 : 0;
+        Mod::get()->setSavedValue<std::string>("list-type", type == ListType::SLL ? "sll" : "ill");
+    }
+
+    LevelPtr ImpossibleLevelsAPI::findByGameID(int levelID) {
+        auto first = active();
+        if (auto level = get(first)->byGameID(levelID)) return level;
+        return get(first == ListType::ILL ? ListType::SLL : ListType::ILL)->byGameID(levelID);
+    }
+
+    void ImpossibleLevelsAPI::ensureAllCached(std::function<void()> callback) {
+        get(ListType::ILL)->ensureCached([callback = std::move(callback)] {
+            get(ListType::SLL)->ensureCached(callback);
+        });
+    }
+
+    std::string ImpossibleLevelsAPI::route(std::string const& path) const {
+        return withList(path, m_type);
+    }
+
+    void ImpossibleLevelsAPI::openWebsite(std::string const& path) const {
+        std::string prefix = m_type == ListType::SLL ? "/silent" : "";
+        geode::utils::web::openLinkInBrowser("https://impossiblelevels.com" + prefix + path);
     }
 
     ImpossibleLevel ImpossibleLevel::fromJson(matjson::Value const& entry) {
@@ -351,16 +383,11 @@ namespace ill {
         lvl.versions      = tryKeysStr(j, {"versionPossible"}, "");
         lvl.videoUrl      = tryKeysStr(j, {"showcaseLink"}, "");
 
-        // Une banniere video n'est pas lisible en jeu : on prend alors la
-        // miniature que le site affiche pour ce niveau, avec sa propre regle
-        // (image envoyee, sinon miniature YouTube de la video du niveau).
+        // Comme le fond des lignes du site : l'image ou la video envoyee.
+        // BannerCache tire une image des videos ; un GIF n'est pas decodable.
         auto banner = tryKeysStr(j, {"bannerUrl"}, "");
-        lvl.bannerUrl = staticImageUrl(banner);
-        if (lvl.bannerUrl.empty() && isVideoFile(banner)) {
-            lvl.bannerUrl = staticImageUrl(tryKeysStr(j, {"thumbnailUrl"}, ""));
-            if (auto id = youtubeId(lvl.videoUrl); lvl.bannerUrl.empty() && !id.empty()) {
-                lvl.bannerUrl = "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg";
-            }
+        if (!banner.empty() && !lowered(banner).ends_with(".gif")) {
+            lvl.bannerUrl = banner.starts_with("http") ? banner : "https://static.impossiblelevels.com/" + banner;
         }
 
         lvl.cleared = !tryKeysBool(j, {"uncleared"}, false);
@@ -433,6 +460,26 @@ namespace ill {
 
     bool ImpossibleLevel::hasTag(int id) const {
         return std::find(tags.begin(), tags.end(), id) != tags.end();
+    }
+
+    std::string ImpossibleLevel::creditsString() const {
+        if (creators.empty()) return creator;
+        std::string all;
+        for (auto const& name : creators) all += (all.empty() ? "" : ", ") + name;
+        if (all.size() <= 80 || creators.size() <= 2) return all;
+        return fmt::format(fmt::runtime(T("{}, {} et {} autres", "{}, {} and {} more")),
+                           creators[0], creators[1], creators.size() - 2);
+    }
+
+    Record const* ImpossibleLevel::siteWr() const {
+        if (records.empty()) return nullptr;
+        // Choisi par la liste, sinon le passage qui va le plus loin.
+        if (records[0].selectedWr) return &records[0];
+        auto const* wr = &records[0];
+        for (auto const& record : records) {
+            if (record.end > wr->end || (record.end == wr->end && record.length() > wr->length())) wr = &record;
+        }
+        return wr;
     }
 
     std::string Record::runString() const {
@@ -534,10 +581,10 @@ namespace ill {
 
     void ImpossibleLevelsAPI::readDiskCache() {
         m_diskTried = true;
-        async::spawn(readCacheTask(cachePath()), [this](ListData list) {
+        async::spawn(readCacheTask(cachePath(m_type), m_type), [this](ListData list) {
             bool loaded = list.error.empty();
             if (loaded) {
-                list.timestamp = Mod::get()->getSavedValue<int64_t>("cache-time", 0);
+                list.timestamp = Mod::get()->getSavedValue<int64_t>(cacheTimeKey(m_type), 0);
                 adopt(std::move(list));
             }
 
@@ -560,7 +607,7 @@ namespace ill {
     }
 
     void ImpossibleLevelsAPI::download() {
-        async::spawn(downloadTask(apiUrl(""), cachePath()), [this](ListData list) {
+        async::spawn(downloadTask(apiUrl(""), cachePath(m_type), m_type), [this](ListData list) {
             m_isFetching = false;
             // Attentes posees pendant le telechargement (pas de cache disque).
             auto flushCacheWaiters = [this] {
@@ -576,7 +623,7 @@ namespace ill {
             }
             auto timestamp = list.timestamp;
             adopt(std::move(list));
-            Mod::get()->setSavedValue<int64_t>("cache-time", timestamp);
+            Mod::get()->setSavedValue<int64_t>(cacheTimeKey(m_type), timestamp);
             log::info("[ImpossibleLevels] {} niveaux charges", m_levels.size());
             flushCacheWaiters();
             notify({ true, false, "" });
@@ -587,7 +634,7 @@ namespace ill {
         auto now = static_cast<long long>(std::time(nullptr));
         if (!m_leaderboard.empty() && now - m_leaderboardTime < 600) return callback(m_leaderboard, "");
 
-        fetchArray<LeaderboardEntry>("/records/leaderboard?includeRecords=false",
+        fetchArray<LeaderboardEntry>(route("/records/leaderboard?includeRecords=false"),
             [](matjson::Value const& j) {
                 LeaderboardEntry entry;
                 entry.name      = tryKeysStr(j, {"playerName"}, T("Inconnu", "Unknown"));
@@ -610,7 +657,7 @@ namespace ill {
     void ImpossibleLevelsAPI::fetchRankHistory(int listId, DataCallback<RankChange> callback) {
         if (auto it = m_history.find(listId); it != m_history.end()) return callback(it->second, "");
 
-        fetchArray<RankChange>(fmt::format("/levels/{}/rank-history?limit=50", listId),
+        fetchArray<RankChange>(route(fmt::format("/levels/{}/rank-history?limit=50", listId)),
             [](matjson::Value const& j) {
                 RankChange change;
                 change.oldRank   = static_cast<int>(tryKeysNum(j, {"oldRank"}, 0));
@@ -640,7 +687,7 @@ namespace ill {
     void ImpossibleLevelsAPI::fetchFormerTops(DataCallback<FormerTop> callback) {
         if (!m_formerTops.empty()) return callback(m_formerTops, "");
 
-        fetchArray<FormerTop>("/levels/historical-top1",
+        fetchArray<FormerTop>(route("/levels/historical-top1"),
             [](matjson::Value const& j) {
                 FormerTop top;
                 top.listId    = static_cast<int>(tryKeysNum(j, {"database_id"}, 0));
@@ -732,6 +779,14 @@ namespace ill {
             if (auto* t = tag(id); t && t->inTitle) out += " [" + t->name + "]";
         }
         return out;
+    }
+
+    char const* ImpossibleLevelsAPI::fpsUnit(ImpossibleLevel const& level) const {
+        // Le site parle de TPS pour les niveaux 2.2 (physique a pas fixe).
+        for (int id : level.tags) {
+            if (auto* t = tag(id); t && t->name == "2.2") return "TPS";
+        }
+        return "FPS";
     }
 
     Tag const* ImpossibleLevelsAPI::tag(int id) const {

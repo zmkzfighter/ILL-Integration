@@ -32,3 +32,13 @@ endif()
 add_subdirectory($ENV{GEODE_SDK} ${CMAKE_CURRENT_BINARY_DIR}/geode)
 
 setup_geode_mod(${PROJECT_NAME})
+
+# Lecture d'images de video par AVFoundation : ce fichier est de
+# l'Objective-C++, que le PCH C++ de Geode ne peut pas preceder.
+if (APPLE)
+    set_source_files_properties(src/VideoFrame.cpp PROPERTIES
+        COMPILE_OPTIONS "-ObjC++"
+        SKIP_PRECOMPILE_HEADERS ON)
+    target_link_libraries(${PROJECT_NAME}
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreGraphics" "-framework Foundation")
+endif()

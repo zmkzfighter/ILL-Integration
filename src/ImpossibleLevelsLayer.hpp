@@ -97,6 +97,7 @@ protected:
     void openDetails(ill::LevelPtr const& level);
     void openCommunity();
     void openTiers();
+    void switchList();
     ill::Tier const* activeTier() const;
     void clearTier();
     void openExplore();
