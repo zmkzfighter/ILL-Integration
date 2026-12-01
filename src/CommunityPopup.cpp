@@ -105,7 +105,7 @@ bool CommunityPopup::init(LevelDetailsPopup::Callbacks callbacks) {
     site->setPosition({ 27.f, 9.f });
     siteNode->addChild(site);
     m_buttonMenu->addChildAtPosition(
-        CCMenuItemExt::createSpriteExtra(siteNode, [](auto*) { ImpossibleLevelsAPI::openWebsite("/leaderboard"); }),
+        CCMenuItemExt::createSpriteExtra(siteNode, [](auto*) { ImpossibleLevelsAPI::get()->openWebsite("/leaderboard"); }),
         Anchor::TopRight, ccp(-38.f, -20.f));
 
     select(Tab::Leaderboard);
@@ -245,7 +245,7 @@ bool PlayerPopup::init(std::string const& player, LevelDetailsPopup::Callbacks c
     colorLetters(m_title, ImpossibleLevelsAPI::get()->nameColors(slug));
     if (!slug.empty()) {
         auto profile = textButton(ill::T("Profil", "Profile"), { 58.f, 22.f }, kAccent, [slug] {
-            ImpossibleLevelsAPI::openWebsite("/profile/" + slug);
+            ImpossibleLevelsAPI::get()->openWebsite("/profile/" + slug);
         }, 0.32f);
         m_buttonMenu->addChildAtPosition(profile, Anchor::TopRight, ccp(-40.f, -22.f));
     }

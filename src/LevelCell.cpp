@@ -161,7 +161,7 @@ CCNode* ILLLevelCell::createContent(CCSize const& size, bool completed, int perc
         root->addChild(node);
     };
     if (m_level->fps > 0.0)
-        stat(fmt::format("{:.0f} {}", m_level->fps, ill::ImpossibleLevelsAPI::get()->fpsUnit(*m_level)), 0.76f, ccWHITE);
+        stat(fmt::format("{:.0f} {}", m_level->fps, ill::ImpossibleLevelsAPI::of(*m_level)->fpsUnit(*m_level)), 0.76f, ccWHITE);
     if (m_level->lengthSeconds > 0.0) stat(siteLength(m_level->lengthSeconds), 0.5f, kMuted);
     stat(fmt::format("{:.2f} pts", m_level->points), 0.23f, { 110, 220, 120 });
 
@@ -191,7 +191,7 @@ void ILLLevelCell::addPills(CCNode* parent, float x, float y, float maxX, bool c
     else if (!m_level->cleared && !completed)
         pills.push_back({ ill::T("Jamais battu", "Never beaten"), { 150, 40, 56 }, { 255, 224, 224 } });
 
-    auto* api = ill::ImpossibleLevelsAPI::get();
+    auto* api = ill::ImpossibleLevelsAPI::of(*m_level);
     std::vector<ill::Tag const*> tags;
     for (int id : m_level->tags) {
         if (auto* tag = api->tag(id)) tags.push_back(tag);

@@ -258,7 +258,7 @@ void LevelDetailsPopup::refresh() {
     auto const& lvl = *level();
     auto progress = ill::UserData::get()->progress(lvl.levelID);
 
-    this->setTitle(lvl.name + ill::ImpossibleLevelsAPI::get()->titleTags(lvl), "bigFont.fnt", 0.6f, 22.f);
+    this->setTitle(lvl.name + ill::ImpossibleLevelsAPI::of(lvl)->titleTags(lvl), "bigFont.fnt", 0.6f, 22.f);
     m_title->setLimitLabelWidth(kWidth - 140.f, 0.6f, 0.1f);
 
     if (m_content) m_content->removeFromParent();
@@ -313,7 +313,7 @@ void LevelDetailsPopup::refresh() {
     stateLabel->setColor(progress.completed ? kGreen : aboveRecord ? kYellow : kMuted);
     m_content->addChild(stateLabel);
 
-    if (auto* tier = ill::ImpossibleLevelsAPI::get()->tierOf(lvl.rank)) {
+    if (auto* tier = ill::ImpossibleLevelsAPI::of(lvl)->tierOf(lvl.rank)) {
         auto tierPill = pill(tier->name, tier->color, textOn(tier->color));
         tierPill->setPosition({ 110.f - tierPill->getContentSize().width / 2.f, 77.f });
         m_content->addChild(tierPill);
@@ -381,7 +381,7 @@ void LevelDetailsPopup::buildInfo() {
     if (lvl.customTop1 == 0 && lvl.publishedTimestamp > 0) {
         Ref<LevelDetailsPopup> self = this;
         auto listId = lvl.listId;
-        ill::ImpossibleLevelsAPI::get()->fetchFormerTops([self, listId](auto const&, std::string const&) {
+        ill::ImpossibleLevelsAPI::of(lvl)->fetchFormerTops([self, listId](auto const&, std::string const&) {
             if (!self->m_list || self->m_tab != Tab::Info || self->level()->listId != listId) return;
             self->fillInfo();
         });
@@ -391,7 +391,7 @@ void LevelDetailsPopup::buildInfo() {
 void LevelDetailsPopup::fillInfo() {
     auto current = level();
     auto const& lvl = *current;
-    auto* api = ill::ImpossibleLevelsAPI::get();
+    auto* api = ill::ImpossibleLevelsAPI::of(lvl);
     std::string unknown = ill::T("inconnu", "unknown");
     Ref<LevelDetailsPopup> self = this;
 
@@ -461,8 +461,8 @@ void LevelDetailsPopup::fillInfo() {
     add(ill::T("Ajout liste", "Added"), added.empty() ? dateString(lvl.addedTimestamp) : added);
     auto top = api->topThen(lvl);
     if (top.listId > 0 && !top.name.empty()) {
-        add(ill::T("Top 1 alors", "Top 1 then"), top.name, [callbacks = m_callbacks, id = top.listId] {
-            if (auto ptr = ill::ImpossibleLevelsAPI::get()->byListID(id)) {
+        add(ill::T("Top 1 alors", "Top 1 then"), top.name, [callbacks = m_callbacks, id = top.listId, api] {
+            if (auto ptr = api->byListID(id)) {
                 if (auto popup = LevelDetailsPopup::create({ ptr }, 0, callbacks)) popup->show();
             }
         });
@@ -489,8 +489,8 @@ void LevelDetailsPopup::fillInfo() {
     tagRow("Annotations", notes);
     tagRow("Tags", others);
 
-    add(ill::T("Page du site", "Website page"), "impossiblelevels.com", [id = lvl.listId] {
-        ill::ImpossibleLevelsAPI::openWebsite(fmt::format("/level/{}", id));
+    add(ill::T("Page du site", "Website page"), "impossiblelevels.com", [id = lvl.listId, api] {
+        api->openWebsite(fmt::format("/level/{}", id));
     });
     if (lvl.levelID > 0) {
         add("GDBrowser", "gdbrowser.com", [id = lvl.levelID] {
@@ -548,7 +548,7 @@ void LevelDetailsPopup::buildHistory() {
     fillListMessage(m_list, ill::T("Chargement...", "Loading..."));
     Ref<LevelDetailsPopup> self = this;
     auto listId = level()->listId;
-    ill::ImpossibleLevelsAPI::get()->fetchRankHistory(listId, [self, listId](auto const& changes, std::string const& error) {
+    ill::ImpossibleLevelsAPI::of(*level())->fetchRankHistory(listId, [self, listId](auto const& changes, std::string const& error) {
         // Entre-temps, l'onglet ou le niveau affiche a pu changer.
         if (!self->m_list || self->m_tab != Tab::History || self->level()->listId != listId) return;
         if (!error.empty()) {
@@ -600,7 +600,7 @@ void LevelDetailsPopup::buildHistory() {
 void LevelDetailsPopup::buildTags() {
     float x = 20.f;
     for (int id : level()->tags) {
-        auto* tag = ill::ImpossibleLevelsAPI::get()->tag(id);
+        auto* tag = ill::ImpossibleLevelsAPI::of(*level())->tag(id);
         if (!tag) continue;
         auto node = tag->annotation ? pill(tag->name, kPillDark, kMuted) : pill(tag->name, { 52, 58, 140 }, ccWHITE);
         float width = node->getContentSize().width;

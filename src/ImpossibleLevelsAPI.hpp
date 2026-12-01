@@ -29,6 +29,11 @@ namespace ill {
     enum class RecordState { Any, With, Without, COUNT };
     enum class LengthRange { Any, Under30s, Under1m, Under2m, Over2m, COUNT };
 
+    // Les deux listes du site, servies par la meme API (`listType`).
+    enum class ListType { ILL, SLL };
+    char const* listName(ListType type);        // "Impossible Levels List"
+    char const* listShortName(ListType type);   // "ILL"
+
     // Progression du joueur (sauvegarde du jeu), cumulable ; 0 = tous.
     inline constexpr int kProgressNotPlayed = 1;
     inline constexpr int kProgressStarted = 2;
@@ -115,7 +120,8 @@ namespace ill {
     };
 
     struct ImpossibleLevel {
-        int listId = 0;                // `id` cote API, croit a chaque ajout
+        int listId = 0;                // `id` cote API, croit a chaque ajout, unique entre les listes
+        ListType list = ListType::ILL;
         int rank = 0;                  // 0 = inconnu
         int levelID = 0;               // 0 si l'API renvoie "N/A"
         std::string name = "Inconnu";
@@ -200,6 +206,7 @@ namespace ill {
         using Callback = std::function<void(Result const&)>;
 
     protected:
+        ListType m_type;
         LevelList m_levels;
         std::vector<Tag> m_tags;
         std::vector<Tier> m_tiers;
@@ -223,9 +230,23 @@ namespace ill {
         void notify(Result const& result);
         void adopt(ListData&& data);
         bool isFresh() const;
+        std::string route(std::string const& path) const;   // + listType=SLL
+
+        explicit ImpossibleLevelsAPI(ListType type) : m_type(type) {}
 
     public:
+        // Liste affichee, choix sauvegarde ; get(type) pour une liste precise.
         static ImpossibleLevelsAPI* get();
+        static ImpossibleLevelsAPI* get(ListType type);
+        static ImpossibleLevelsAPI* of(ImpossibleLevel const& level) { return get(level.list); }
+        static ListType active();
+        static void setActive(ListType type);
+        ListType type() const { return m_type; }
+
+        // Niveau du jeu dans la liste affichee, sinon dans l'autre.
+        static LevelPtr findByGameID(int levelID);
+        // ensureCached pour les deux listes.
+        static void ensureAllCached(std::function<void()> callback);
 
         // `callback` arrive sur le thread principal, une ou deux fois : le
         // cache d'abord (`pending`), puis la reponse du reseau.
@@ -277,7 +298,8 @@ namespace ill {
 
         LevelList const& cached() const { return m_levels; }
 
-        static void openWebsite(std::string const& path = "");
+        // Page de cette liste sur le site ("/silent/..." pour la SLL).
+        void openWebsite(std::string const& path = "") const;
     };
 
 }

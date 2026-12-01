@@ -4,7 +4,8 @@
 
 Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
 écran permettant de parcourir et charger directement les niveaux de
-**[impossiblelevels.com](https://impossiblelevels.com/)**.
+**[impossiblelevels.com](https://impossiblelevels.com/)** : l'Impossible Levels
+List (ILL) et la Silent Levels List (SLL).
 
 ## Ce qui est inclus
 
@@ -12,6 +13,8 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
   à la colonne de boutons de droite (`other-filter-menu`), dont le layout le
   place sans recouvrir les autres boutons.
 - **Écran complet** avec :
+  - **ILL ou SLL** : toucher le titre passe d'une liste à l'autre (choix
+    gardé). Filtres et recherche repartent de zéro, chaque liste a son cache.
   - Onglets **Tous / Nouveautés / Favoris / Ma progression**.
   - **Recherche** par nom, créateur, ID, `#rang` ou `@créateur` (tous les
     créateurs d'un niveau, pas seulement celui qui l'a publié).
@@ -79,7 +82,8 @@ Mod pour Geometry Dash (via [Geode](https://geode-sdk.org)) qui ajoute un
 ## Intégration aux autres mods
 
 - **Page des niveaux** : un bouton avec le rang s'ajoute au menu
-  `left-side-menu` de node-ids, après les autres mods. Réglable.
+  `left-side-menu` de node-ids, après les autres mods. Réglable. Un niveau
+  des deux listes montre celle affichée dans l'écran ; badge "ILL #" ou "SLL #".
 - **Raccourci clavier** natif de Geode (Ctrl+I, modifiable) pour ouvrir la
   liste depuis n'importe quel menu.
 - Tous les boutons, menus et fenêtres portent un ID
@@ -100,7 +104,8 @@ if (auto rank = ill_integration::getRank(levelID)) {
 ## Données
 
 - La liste vient de `{api-base-url}/levels/details` (~440 Ko compressés), avec
-  repli sur `/levels`, puis `/tags`, `/tiers` et `/creators`. Elle est
+  repli sur `/levels`, puis `/tags`, `/tiers` et `/creators` ; la SLL ajoute
+  `listType=SLL` à chaque route. Elle est
   gardée sur le disque : l'écran s'ouvre aussitôt, même hors ligne, puis
   s'actualise en arrière-plan quand le cache a expiré.
 - Le JSON et les vignettes sont décodés hors du thread principal ; les

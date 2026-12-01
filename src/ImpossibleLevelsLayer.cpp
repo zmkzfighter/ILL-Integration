@@ -192,10 +192,24 @@ bool ImpossibleLevelsLayer::init() {
 void ImpossibleLevelsLayer::setupHeader(CCMenu* menu, float listWidth) {
     auto winSize = CCDirector::sharedDirector()->getWinSize();
 
-    auto title = label("Impossible Levels List", "goldFont.fnt", 0.65f, winSize.width - 236.f);
+    // Le titre change de liste : nom de la liste affichee, puis l'autre.
+    auto active = ill::ImpossibleLevelsAPI::active();
+    auto other = active == ill::ListType::ILL ? ill::ListType::SLL : ill::ListType::ILL;
+    auto swap = pill(fmt::format("{} >", ill::listShortName(other)), { 98, 66, 160 }, ccWHITE);
+    const float swapWidth = swap->getContentSize().width;
+    auto title = label(ill::listName(active), "goldFont.fnt", 0.65f, winSize.width - 242.f - swapWidth);
     title->setID("title"_spr);
-    this->addChildAtPosition(title, Anchor::Top, ccp(0.f, -16.f), false);
-    title->setZOrder(5);
+    const auto titleSize = title->getScaledContentSize();
+    auto titleNode = CCNode::create();
+    titleNode->setContentSize({ titleSize.width + 6.f + swapWidth, std::max(titleSize.height, 20.f) });
+    title->setAnchorPoint({ 0.f, 0.5f });
+    title->setPosition({ 0.f, titleNode->getContentSize().height / 2.f });
+    titleNode->addChild(title);
+    swap->setPosition({ titleSize.width + 6.f, titleNode->getContentSize().height / 2.f });
+    titleNode->addChild(swap);
+    auto switchBtn = CCMenuItemExt::createSpriteExtra(titleNode, [this](auto*) { switchList(); });
+    switchBtn->setID("list-switch-button"_spr);
+    menu->addChildAtPosition(switchBtn, Anchor::Top, ccp(0.f, -16.f));
 
     m_progressLabel = label("", "chatFont.fnt", 0.5f);
     m_progressLabel->setColor(kMuted);
@@ -386,7 +400,10 @@ void ImpossibleLevelsLayer::reloadData(bool forceNetwork) {
 
     // Le layer est retenu : la reponse peut arriver apres la fermeture.
     Ref<ImpossibleLevelsLayer> self = this;
-    ill::ImpossibleLevelsAPI::get()->fetchLevels(forceNetwork, [self, forceNetwork](auto const& result) {
+    auto* api = ill::ImpossibleLevelsAPI::get();
+    api->fetchLevels(forceNetwork, [self, forceNetwork, api](auto const& result) {
+        // Liste changee entre-temps : ce layer n'est plus affiche.
+        if (api != ill::ImpossibleLevelsAPI::get()) return;
         self->m_loading = result.pending;
         self->m_error = result.error;
         bool hasData = !ill::ImpossibleLevelsAPI::get()->cached().empty();
@@ -413,13 +430,15 @@ void ImpossibleLevelsLayer::reloadData(bool forceNetwork) {
 
 void ImpossibleLevelsLayer::announceNewLevels(bool forced) {
     auto* mod = Mod::get();
-    const int lastSeen = mod->getSavedValue<int>("last-seen-id", 0);
+    // Les id croissent sur les deux listes a la fois : un repere par liste.
+    auto key = ill::ImpossibleLevelsAPI::active() == ill::ListType::SLL ? "last-seen-id-sll" : "last-seen-id";
+    const int lastSeen = mod->getSavedValue<int>(key, 0);
     int newest = lastSeen, count = 0;
     for (auto const& lvl : ill::ImpossibleLevelsAPI::get()->cached()) {
         newest = std::max(newest, lvl->listId);
         if (lvl->listId > lastSeen) count++;
     }
-    mod->setSavedValue<int>("last-seen-id", newest);
+    mod->setSavedValue<int>(key, newest);
 
     if (lastSeen > 0 && count > 0) {
         Notification::create(
@@ -962,6 +981,27 @@ void ImpossibleLevelsLayer::onExit() {
     if (glm->m_levelManagerDelegate == this) glm->m_levelManagerDelegate = nullptr;
     finishLoading();
     CCLayer::onExit();
+}
+
+void ImpossibleLevelsLayer::switchList() {
+    auto* director = CCDirector::sharedDirector();
+    if (typeinfo_cast<CCTransitionScene*>(director->getRunningScene())) return;
+    auto current = ill::ImpossibleLevelsAPI::active();
+    ill::ImpossibleLevelsAPI::setActive(current == ill::ListType::ILL ? ill::ListType::SLL : ill::ListType::ILL);
+
+    // Tags, paliers, recherche et listes perso ne valent que pour une liste.
+    // m_built a false : onExit ne garde pas la position de l'ancienne liste.
+    m_built = false;
+    s_state.filters = {};
+    s_state.search.clear();
+    s_state.page = 0;
+    s_state.scroll = 0.f;
+    s_state.personalList = -1;
+
+    auto* glm = GameLevelManager::sharedState();
+    if (glm->m_levelManagerDelegate == this) glm->m_levelManagerDelegate = nullptr;
+    finishLoading();
+    director->replaceScene(CCTransitionFade::create(0.4f, scene()));
 }
 
 void ImpossibleLevelsLayer::keyBackClicked() {
